@@ -1,4 +1,4 @@
-// lib/features/profile/screens/musteri_profil_sayfasi.dart - FINAL KESIN COZUM - ANA SAYFAYA FIRLATIR
+// lib/features/profile/screens/musteri_profil_sayfasi.dart - SIPARISLERIM EKLENDI - TAM
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -12,6 +12,8 @@ import '../../musteri/screens/musteri_is_gecmisi_sayfasi.dart';
 import '../../musteri/screens/musteri_acil_ustam_sayfasi.dart';
 import '../../musteri/screens/musteri_acil_ilanlarim.dart';
 import '../../chat/screens/mesajlarim_sayfasi.dart';
+// YENI
+import '../../hug_market/siparis_takip_sayfasi.dart';
 
 class MusteriProfilSayfasi extends StatefulWidget {
   const MusteriProfilSayfasi({super.key});
@@ -22,16 +24,11 @@ class MusteriProfilSayfasi extends StatefulWidget {
 
 class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
 
-  // GARANTI HOME - GERI TUŞU = HOME PAGE DARTI, ANA SAYFAYA GIT = HOME PAGE DARTI
-  // /home yoluna gitmiyor, direkt HomeScreen dosyasini aciyor, arkadaki her seyi siliyor
   void _homeSayfasinaGit() {
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const HomeScreen()),
           (route) => false,
     );
-    // EKLENEN TEK SATIR - DEFTERI DUZELT
-    // Ekranda HomeScreen acildi ama GoRouter defterinde hala profil yaziyordu.
-    // Simdi deftere de ana sayfadayim yaziyoruz ki yenilenince geri profile atmasin.
     Future.microtask(() {
       if (mounted) GoRouter.of(context).go('/home');
     });
@@ -59,9 +56,7 @@ class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
 
     try {
       await FirebaseAuth.instance.signOut();
-
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("✅ Başarıyla çıkış yapıldı"),
@@ -69,8 +64,6 @@ class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-
-      // ANDROID + iOS AYNI - DIREKT HOME PAGE DARTI
       await Future.delayed(const Duration(milliseconds: 800));
       if (!mounted) return;
       _homeSayfasinaGit();
@@ -82,7 +75,6 @@ class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
     }
   }
 
-  // --- APPLE 5.1.1 - HESABI KALICI OLARAK SIL ---
   Future<void> _hesabiSil() async {
     final onay1 = await showDialog<bool>(
       context: context,
@@ -126,13 +118,8 @@ class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
       final user = FirebaseAuth.instance.currentUser;
       if (user == null) return;
       final uid = user.uid;
-
-      // Firestore verisini sil
       await FirebaseFirestore.instance.collection('users').doc(uid).delete();
-
-      // Auth hesabını sil
       await user.delete();
-
       if (!mounted) return;
       _homeSayfasinaGit();
     } on FirebaseAuthException catch (e) {
@@ -181,15 +168,9 @@ class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
               String tamIsim = (ad.isNotEmpty || soyad.isNotEmpty)
                   ? "$ad $soyad"
                   : (userData['name'] ?? "KULLANICI");
-
               return Text(
                 "HOŞ GELDİNİZ, ${tamIsim.trim().toUpperCase()}",
-                style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                    letterSpacing: 1.1
-                ),
+                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16, letterSpacing: 1.1),
               );
             }
             return const Text("YÜKLENİYOR...", style: TextStyle(color: Colors.white, fontSize: 14));
@@ -199,7 +180,6 @@ class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
         elevation: 0,
         centerTitle: true,
         iconTheme: const IconThemeData(color: Colors.white),
-        // REVIZE - 2. SORUN: AppBar'a Ana Sayfa butonu eklendi
         actions: [
           IconButton(
             icon: const Icon(Icons.home, color: Colors.white),
@@ -223,7 +203,6 @@ class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
           child: Column(
             children: [
               _buildMesajBildirimHanesi(user?.uid, context),
-              // REVIZE - 2. SORUN: Body'ye de görünür Ana Sayfaya Git butonu eklendi
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20.0),
                 child: GestureDetector(
@@ -300,6 +279,8 @@ class _MusteriProfilSayfasiState extends State<MusteriProfilSayfasi> {
               _menuItem(icon: Icons.assignment_outlined, baslik: "İlanlarım", altBaslik: "Verilen ilanlar ve gelen teklifler", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MusteriIlanlarimSayfasi()))),
               _menuItem(isAcil: true, icon: Icons.warning_amber_rounded, baslik: "Acil Usta İlanlarım", altBaslik: "Anlık acil çağrılarınızın durumu", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MusteriAcilIlanlarim()))),
               _menuItem(icon: Icons.chat_bubble_outline, baslik: "Mesajlarım", altBaslik: "Ustalar ile görüşmeleriniz", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MesajlarimSayfasi()))),
+              // YENI: SIPARISLERIM
+              _menuItem(icon: Icons.shopping_bag_outlined, baslik: "Siparişlerim", altBaslik: "HUG Market siparişlerin ve kargo takibi", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SiparisTakipSayfasi()))),
               _menuItem(icon: Icons.person_outline, baslik: "Kişisel Bilgilerim", altBaslik: "Ad, adres, telefon ve güvenlik", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MusteriKisiselBilgilerSayfasi()))),
               _menuItem(icon: Icons.history, baslik: "İş Geçmişim", altBaslik: "Tamamlanmış işler ve usta bilgileri", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MusteriIsGecmisiSayfasi()))),
               const SizedBox(height: 40),

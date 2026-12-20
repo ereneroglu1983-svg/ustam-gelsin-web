@@ -13,6 +13,10 @@ import 'package:ustam_gelsin/core/models/ilan_model.dart';
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   debugPrint("📩 Arka plan mesajı: ${message.data}");
+  // DUZELTME: notification payload varsa sistemi zaten gosteriyor,
+  // local bildirim de basarsak ayni mesaj 2 kere cikar.
+  // Sadece data-only mesajlarda local bas.
+  if (message.notification != null) return;
   await NotificationService().showLocalNotification(message);
 }
 

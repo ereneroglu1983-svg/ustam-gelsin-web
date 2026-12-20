@@ -1,4 +1,4 @@
-// lib/features/admin/screens/admin_dashboard.dart - V10 İLANLAR İL BAZLI EKLENDİ - TAM
+// lib/features/admin/screens/admin_dashboard.dart - V12 RAIL KAYDIRILABILIR - TAM
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'moderasyon_view.dart';
@@ -16,6 +16,7 @@ import 'system_messages_view.dart';
 import 'bakiye_yukle_view.dart';
 import 'hug_pro.dart'; // HUG PRO ONAY - YENİ! TEK DART AÇILIR EKRAN
 import 'ilanlar.dart'; // İLANLAR - İL BAZLI - YENİ! SADECE AKTİF İLAN OLAN İLLER
+import 'urun_ekle_view.dart'; // URUNLER - HUG MARKET COZUM ORTAGI URUNLERI - YENI
 
 class AdminDashboard extends StatefulWidget {
   const AdminDashboard({super.key});
@@ -55,12 +56,13 @@ class _AdminDashboardState extends State<AdminDashboard> {
       case 12: return const BakiyeYukleView();
       case 13: return const HugProAdminScreen(); // HUG PRO ONAY - TEK DART AÇILIR KARTLI
       case 14: return const AdminIlanlarView(); // İLANLAR - İL BAZLI - YENİ! SADECE AKTİF İLAN OLAN İLLER
+      case 15: return const UrunEkleView(); // URUNLER - HUG MARKET - YENI
       default: return StatsView(onNavigateToUsers: _handleStatsUserTap, onNavigateToRobot: _handleNavigateToRobot, onNavigateToFinans: _handleNavigateToFinans, onNavigateToB2B: _handleNavigateToB2B, onNavigateToSystemMessages: _handleNavigateToSystemMessages);
     }
   }
 
   String _getTitle(int index) {
-    const titles = ["Ana Sayfa","Kullanıcılar","Yeni Katılanlar","İçerik","Finans","Modere","B2B","Blog","Reklam","Kategori","Usta Poster","Sistem Mesajları","Bakiye Yükle","HUG PRO","İlanlar"];
+    const titles = ["Ana Sayfa","Kullanıcılar","Yeni Katılanlar","İçerik","Finans","Modere","B2B","Blog","Reklam","Kategori","Usta Poster","Sistem Mesajları","Bakiye Yükle","HUG PRO","İlanlar","Ürünler"];
     return titles[index];
   }
 
@@ -74,33 +76,46 @@ class _AdminDashboardState extends State<AdminDashboard> {
   AppBar _buildMobileAppBar() => AppBar(backgroundColor: cardBg, iconTheme: const IconThemeData(color: Colors.white), title: Text(_getTitle(_selectedIndex), style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)), actions: [IconButton(tooltip: "Paneli Kapat", icon: Icon(Icons.close_rounded, color: primaryOrange), onPressed: () { if (Navigator.canPop(context)) Navigator.pop(context); })]);
 
   Widget _buildNavigationRail() {
-    return NavigationRail(
-      backgroundColor: cardBg,
-      selectedIndex: _selectedIndex,
-      onDestinationSelected: (int index) => setState(() { _selectedIndex = index; if (index!= 1) _userRoleFilter = null; }),
-      labelType: NavigationRailLabelType.all,
-      indicatorColor: primaryOrange.withOpacity(0.2),
-      selectedIconTheme: IconThemeData(color: primaryOrange, size: 22),
-      unselectedIconTheme: const IconThemeData(color: Colors.grey, size: 20),
-      selectedLabelTextStyle: TextStyle(color: primaryOrange, fontSize: 11, fontWeight: FontWeight.bold),
-      unselectedLabelTextStyle: const TextStyle(color: Colors.grey, fontSize: 11),
-      destinations: const [
-        NavigationRailDestination(icon: Icon(Icons.home_outlined), label: Text("Ana Sayfa")),
-        NavigationRailDestination(icon: Icon(Icons.badge_outlined), label: Text("Kullanıcılar")),
-        NavigationRailDestination(icon: Icon(Icons.person_add_alt_1_outlined), label: Text("Yeni Katılanlar")),
-        NavigationRailDestination(icon: Icon(Icons.article_outlined), label: Text("İçerik")),
-        NavigationRailDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: Text("Finans")),
-        NavigationRailDestination(icon: Icon(Icons.admin_panel_settings_outlined), label: Text("Modere")),
-        NavigationRailDestination(icon: Icon(Icons.business_center_outlined), label: Text("B2B")),
-        NavigationRailDestination(icon: Icon(Icons.post_add_outlined), label: Text("Blog")),
-        NavigationRailDestination(icon: Icon(Icons.campaign_outlined), label: Text("Reklam")),
-        NavigationRailDestination(icon: Icon(Icons.category_outlined), label: Text("Kategori")),
-        NavigationRailDestination(icon: Icon(Icons.engineering_outlined), label: Text("Usta Poster")),
-        NavigationRailDestination(icon: Icon(Icons.mail_outline), label: Text("Sistem Msj")),
-        NavigationRailDestination(icon: Icon(Icons.account_balance_wallet, color: Colors.green), label: Text("Bakiye Yükle")),
-        NavigationRailDestination(icon: Icon(Icons.apartment_rounded, color: Colors.red), label: Text("HUG PRO")),
-        NavigationRailDestination(icon: Icon(Icons.list_alt_rounded, color: Colors.blue), label: Text("İlanlar")),
-      ],
+    // V12: Rail artik kaydirilabilir - 16 menu tasiyordu, overflow veriyordu
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SingleChildScrollView(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+            child: IntrinsicHeight(
+              child: NavigationRail(
+                backgroundColor: cardBg,
+                selectedIndex: _selectedIndex,
+                onDestinationSelected: (int index) => setState(() { _selectedIndex = index; if (index!= 1) _userRoleFilter = null; }),
+                labelType: NavigationRailLabelType.all,
+                indicatorColor: primaryOrange.withOpacity(0.2),
+                selectedIconTheme: IconThemeData(color: primaryOrange, size: 22),
+                unselectedIconTheme: const IconThemeData(color: Colors.grey, size: 20),
+                selectedLabelTextStyle: TextStyle(color: primaryOrange, fontSize: 11, fontWeight: FontWeight.bold),
+                unselectedLabelTextStyle: const TextStyle(color: Colors.grey, fontSize: 11),
+                destinations: const [
+                  NavigationRailDestination(icon: Icon(Icons.home_outlined), label: Text("Ana Sayfa")),
+                  NavigationRailDestination(icon: Icon(Icons.badge_outlined), label: Text("Kullanıcılar")),
+                  NavigationRailDestination(icon: Icon(Icons.person_add_alt_1_outlined), label: Text("Yeni Katılanlar")),
+                  NavigationRailDestination(icon: Icon(Icons.article_outlined), label: Text("İçerik")),
+                  NavigationRailDestination(icon: Icon(Icons.account_balance_wallet_outlined), label: Text("Finans")),
+                  NavigationRailDestination(icon: Icon(Icons.admin_panel_settings_outlined), label: Text("Modere")),
+                  NavigationRailDestination(icon: Icon(Icons.business_center_outlined), label: Text("B2B")),
+                  NavigationRailDestination(icon: Icon(Icons.post_add_outlined), label: Text("Blog")),
+                  NavigationRailDestination(icon: Icon(Icons.campaign_outlined), label: Text("Reklam")),
+                  NavigationRailDestination(icon: Icon(Icons.category_outlined), label: Text("Kategori")),
+                  NavigationRailDestination(icon: Icon(Icons.engineering_outlined), label: Text("Usta Poster")),
+                  NavigationRailDestination(icon: Icon(Icons.mail_outline), label: Text("Sistem Msj")),
+                  NavigationRailDestination(icon: Icon(Icons.account_balance_wallet, color: Colors.green), label: Text("Bakiye Yükle")),
+                  NavigationRailDestination(icon: Icon(Icons.apartment_rounded, color: Colors.red), label: Text("HUG PRO")),
+                  NavigationRailDestination(icon: Icon(Icons.list_alt_rounded, color: Colors.blue), label: Text("İlanlar")),
+                  NavigationRailDestination(icon: Icon(Icons.inventory_2_rounded, color: Colors.orange), label: Text("Ürünler")),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -129,6 +144,8 @@ class _AdminDashboardState extends State<AdminDashboard> {
           _drawerItem(13, Icons.apartment_rounded, "HUG PRO", isRed: true),
           const Divider(color: Colors.white10),
           _drawerItem(14, Icons.list_alt_rounded, "İlanlar", isBlue: true),
+          const Divider(color: Colors.white10),
+          _drawerItem(15, Icons.inventory_2_rounded, "Ürünler"),
           const Divider(color: Colors.white10),
           ListTile(leading: const Icon(Icons.logout, color: Colors.grey), title: const Text("Çıkış Yap (Firebase)", style: TextStyle(color: Colors.grey, fontSize: 12)), onTap: () => FirebaseAuth.instance.signOut()),
         ],

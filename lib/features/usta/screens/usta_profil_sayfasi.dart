@@ -23,6 +23,7 @@ import 'package:ustam_gelsin/features/usta/screens/profil_bilgilerim.dart';
 import 'package:ustam_gelsin/features/chat/screens/mesajlarim_sayfasi.dart';
 import 'package:ustam_gelsin/features/usta/screens/usta_acil_is_detay_sayfasi.dart';
 import 'package:ustam_gelsin/features/usta/screens/usta_cuzdanim.dart';
+import '../../hug_market/siparis_takip_sayfasi.dart';
 
 class UstaProfilSayfasi extends StatefulWidget {
   const UstaProfilSayfasi({super.key});
@@ -346,6 +347,7 @@ class _UstaProfilSayfasiState extends State<UstaProfilSayfasi> {
 
                       _menuItem(icon: Icons.explore_outlined, baslik: "Yeni İş Fırsatları", altBaslik: "Bölgendeki yeni ilanlara teklif ver", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const YeniIsFirsatlariSayfasi()))),
                       _menuItem(icon: Icons.assignment_turned_in_outlined, baslik: "Teklif ve İş Yönetimi", altBaslik: "Tekliflerini takip et, devam eden ve tamamlanan işlerini yönet", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const UstaTekliflerimSayfasi()))),
+                      _menuItem(icon: Icons.shopping_bag_outlined, baslik: "Siparişlerim", altBaslik: "HUG Market siparişlerini takip et", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SiparisTakipSayfasi()))),
                       _menuItem(icon: Icons.account_balance_wallet_outlined, baslik: "Cüzdanım", altBaslik: "Bakiye yükle ve işlem geçmişini gör", onTap: () => _cuzdanSayfasiniAc(context, user.uid)),
                       _menuItem(icon: Icons.manage_accounts_outlined, baslik: "Profil Bilgilerim", altBaslik: "Kişisel bilgilerini düzenle", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfilBilgilerim()))),
                     ],

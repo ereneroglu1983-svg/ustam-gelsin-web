@@ -1,8 +1,7 @@
-
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:ustam_gelsin/features/hug_pro/hug_ontoloji.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:ustam_gelsin/features/admin/screens/admin_dashboard.dart';
 import 'package:ustam_gelsin/features/hug_pro/pro_profil.dart';
 
@@ -24,6 +23,61 @@ class _ProLoginScreenState extends State<ProLoginScreen> {
   final _passCtrl = TextEditingController();
   bool _obscure = true;
   bool _loading = false;
+
+  @override
+  void dispose() {
+    _emailCtrl.dispose();
+    _passCtrl.dispose();
+    super.dispose();
+  }
+
+  String _turkceHata(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'invalid-email':
+        return 'Geçersiz email adresi';
+      case 'user-not-found':
+      case 'wrong-password':
+      case 'invalid-credential':
+        return 'Email veya şifre hatalı';
+      case 'user-disabled':
+        return 'Bu hesap devre dışı bırakılmış';
+      case 'too-many-requests':
+        return 'Çok fazla deneme yapıldı, biraz bekleyip tekrar deneyin';
+      case 'network-request-failed':
+        return 'İnternet bağlantısı yok, bağlantınızı kontrol edin';
+      default:
+        return 'Giriş başarısız, tekrar deneyin';
+    }
+  }
+
+  Future<void> _sifremiUnuttum() async {
+    final email = _emailCtrl.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Önce email adresinizi yazın, sıfırlama bağlantısı oraya gönderilecek')));
+      return;
+    }
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(email: email);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Şifre sıfırlama bağlantısı email adresinize gönderildi'), backgroundColor: _gold));
+    } on FirebaseAuthException catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_turkceHata(e))));
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Bağlantı gönderilemedi, tekrar deneyin')));
+    }
+  }
+
+  Future<void> _fcmTokenGuncelle(String uid) async {
+    try {
+      final token = await FirebaseMessaging.instance.getToken();
+      if (token == null || token.isEmpty) return;
+      await FirebaseFirestore.instance.collection('users_pro').doc(uid).update({
+        'fcmToken': token,
+        'fcmTokens': FieldValue.arrayUnion([token]),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+    } catch (_) {}
+  }
 
   Future<void> _login() async {
     if (!_formKey.currentState!.validate()) return;
@@ -50,29 +104,41 @@ class _ProLoginScreenState extends State<ProLoginScreen> {
       // NORMAL PRO KONTROLÜ
       final doc = await FirebaseFirestore.instance.collection('users_pro').doc(uid).get();
       if (!doc.exists) {
+        await FirebaseAuth.instance.signOut();
         throw Exception('Bu hesap HUG Professional değil - Sadece PRO hesaplar girebilir');
       }
       final data = doc.data()!;
       if (data['durum'] != 'ONAYLANDI' || data['isActive'] == false) {
         if (!mounted) return;
+        final durum = (data['durum'] ?? '').toString();
+        String baslik = 'Onay Bekleniyor';
+        String mesaj = 'Bilgileriniz inceleniyor. Kısa süre içinde onaylanacak ve size bildirim göndereceğiz.';
+        if (durum == 'REDDEDILDI') {
+          baslik = 'Başvurunuz Reddedildi';
+          mesaj = 'Başvurunuz incelendi ancak onaylanmadı. Detay için bizimle iletişime geçebilirsiniz.';
+        } else if (durum == 'ONAYLANDI' && data['isActive'] == false) {
+          baslik = 'Hesabınız Askıda';
+          mesaj = 'Hesabınız şu anda aktif değil. Detay için bizimle iletişime geçebilirsiniz.';
+        }
         showDialog(
           context: context,
           builder: (_) => AlertDialog(
             backgroundColor: _dark,
-            title: const Text('Onay Bekleniyor', style: TextStyle(color: Colors.white)),
-            content: const Text('Bilgileriniz inceleniyor. Kısa süre içinde onaylanacak ve size bildirim göndereceğiz.', style: TextStyle(color: Colors.white70)),
+            title: Text(baslik, style: const TextStyle(color: Colors.white)),
+            content: Text(mesaj, style: const TextStyle(color: Colors.white70)),
             actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Tamam', style: TextStyle(color: _gold)))],
           ),
         );
         await FirebaseAuth.instance.signOut();
         return;
       }
+      await _fcmTokenGuncelle(uid);
       if (!mounted) return;
       Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const ProProfilScreen()));
     } on FirebaseAuthException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Giriş başarısız')));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_turkceHata(e))));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -110,7 +176,7 @@ class _ProLoginScreenState extends State<ProLoginScreen> {
                       controller: _emailCtrl,
                       style: const TextStyle(color: Colors.black),
                       decoration: const InputDecoration(labelText: 'E-MAIL', labelStyle: TextStyle(fontSize: 9, letterSpacing: 2, color: _gray), enabledBorder: UnderlineInputBorder(borderSide: BorderSide(color: Colors.black12)), focusedBorder: UnderlineInputBorder(borderSide: BorderSide(color: _gold))),
-                      validator: (v) => !v!.contains('@') ? 'Geçersiz email' : null,
+                      validator: (v) => v == null || !v.contains('@') ? 'Geçersiz email' : null,
                     ),
                     const SizedBox(height: 20),
                     TextFormField(
@@ -124,9 +190,14 @@ class _ProLoginScreenState extends State<ProLoginScreen> {
                         focusedBorder: const UnderlineInputBorder(borderSide: BorderSide(color: _gold)),
                         suffixIcon: IconButton(icon: Icon(_obscure ? Icons.visibility : Icons.visibility_off, size: 18), onPressed: () => setState(() => _obscure = !_obscure)),
                       ),
-                      validator: (v) => v!.length < 8 ? 'En az 8 karakter' : null,
+                      validator: (v) => v == null || v.length < 8 ? 'En az 8 karakter' : null,
                     ),
-                    const SizedBox(height: 36),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: GestureDetector(onTap: _sifremiUnuttum, child: const Text('ŞİFREMİ UNUTTUM', style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, letterSpacing: 1, color: _gray))),
+                    ),
+                    const SizedBox(height: 24),
                     _loading ? const Center(child: CircularProgressIndicator(color: _gold)) : _CtaWithLight(label: 'GİRİŞ YAP', big: true, intensity: 0.85, onTap: _login),
                     const SizedBox(height: 20),
                     Row(mainAxisAlignment: MainAxisAlignment.center, children: [

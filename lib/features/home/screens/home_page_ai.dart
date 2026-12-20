@@ -62,7 +62,7 @@ class _HomePageAIState extends State<HomePageAI> with SingleTickerProviderStateM
                     child: Column(
                       children: [
                         const SizedBox(height: 10),
-                        RichText(textAlign: TextAlign.center, text: TextSpan(style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: _dark, height: 1.1, letterSpacing: -1), children: [const TextSpan(text: "Ustam Gelsin\n"), WidgetSpan(child: ShaderMask(shaderCallback: (b) => LinearGradient(colors: [_red, Color(0xFFFF6B6B)]).createShader(b), child: const Text("AI ile tanışın.", style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: Colors.white))))])),
+                        RichText(textAlign: TextAlign.center, text: TextSpan(style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: _dark, height: 1.1, letterSpacing: -1), children: [const TextSpan(text: "Hemen Ustam Gelsin\n"), WidgetSpan(child: ShaderMask(shaderCallback: (b) => LinearGradient(colors: [_red, Color(0xFFFF6B6B)]).createShader(b), child: const Text("HugAI ile tanışın.", style: TextStyle(fontSize: 34, fontWeight: FontWeight.w900, color: Colors.white))))])),
                         const SizedBox(height: 16),
                         Text("Tadilat ve ustalık gerektiren işleriniz için en hızlı, en güvenilir ve yapay zeka destekli deneyime hazır mısınız?", textAlign: TextAlign.center, style: TextStyle(fontSize: 16, color: _dark.withOpacity(0.58), height: 1.6, fontWeight: FontWeight.w500)),
                         const SizedBox(height: 30),
@@ -78,7 +78,7 @@ class _HomePageAIState extends State<HomePageAI> with SingleTickerProviderStateM
                                 width: double.infinity,
                                 height: 360,
                                 decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(28), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.09), blurRadius: 40, offset: const Offset(0, 20))], border: Border.all(color: Colors.white)),
-                                child: ClipRRect(borderRadius: BorderRadius.circular(28), child: Image.asset('assets/images/ai_page.png', fit: BoxFit.contain)),
+                                child: ClipRRect(borderRadius: BorderRadius.circular(28), child: Image.asset('assets/images/ai_page.webp', fit: BoxFit.contain)),
                               ),
                             ],
                           ),

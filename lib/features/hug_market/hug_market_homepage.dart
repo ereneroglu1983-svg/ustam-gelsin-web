@@ -202,6 +202,7 @@ class _HugMarketHomepageState extends State<HugMarketHomepage> {
                             _buildHero(isDesktop: isDesktop, isMobile: isMobile, isTablet: isTablet),
                             _buildKategoriBaslikCubugu(isDesktop: isDesktop),
                             _buildCategories(isDesktop: isDesktop, isTablet: isTablet, isMobile: isMobile),
+                            _buildCozumOrtaklarimiz(isDesktop: isDesktop, isTablet: isTablet, isMobile: isMobile),
                             _buildCozumOrtagiBanner(isDesktop: isDesktop),
                             const SizedBox(height: 24),
                             const HugMarketFooter(),
@@ -430,6 +431,70 @@ class _HugMarketHomepageState extends State<HugMarketHomepage> {
       final file = filtered[i]['file'] as String;
       return InkWell(onTap: () => _goKategori(file), borderRadius: BorderRadius.circular(12), child: ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.asset('assets/hug_market/kategori/$file', fit: BoxFit.cover, width: double.infinity, height: double.infinity, alignment: Alignment.center, errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text(filtered[i]['name'] as String, style: GoogleFonts.poppins(fontSize: 11)))))));
     }));
+  }
+
+  Widget _buildCozumOrtaklarimiz({required bool isDesktop, required bool isTablet, required bool isMobile}) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('hug_market_bannerlar').where('aktif', isEqualTo: true).snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox.shrink();
+        final docs = snap.data!.docs.where((doc) {
+          final d = doc.data() as Map<String, dynamic>;
+          final yer = (d['gosterimYeri'] ?? '').toString();
+          return yer.isEmpty || yer == 'hug_market' || yer == 'ikisi';
+        }).toList();
+        docs.sort((a, b) {
+          final da = a.data() as Map<String, dynamic>;
+          final db = b.data() as Map<String, dynamic>;
+          final sa = (da['sira'] as num? ?? 999).toInt();
+          final sb = (db['sira'] as num? ?? 999).toInt();
+          return sa.compareTo(sb);
+        });
+        if (docs.isEmpty) return const SizedBox.shrink();
+        final cross = isDesktop? 4 : isTablet? 3 : 2;
+        final aspect = isDesktop? 2.15 : isTablet? 2.05 : 1.9;
+        final pad = isDesktop? 32.0 : 16.0;
+        return Column(
+          children: [
+            Container(width: double.infinity, margin: EdgeInsets.fromLTRB(pad, 4, pad, 0), height: isDesktop? 28 : 32, decoration: BoxDecoration(color: const Color(0xFFB91C1C), borderRadius: BorderRadius.circular(8)), child: Center(child: Text('ÇÖZÜM ORTAKLARIMIZ', style: GoogleFonts.poppins(color: const Color(0xFF0A0A0A), fontSize: isDesktop? 11 : 12, fontWeight: FontWeight.w800, letterSpacing: 1.0)))),
+            Padding(
+              padding: EdgeInsets.fromLTRB(pad, 14, pad, 8),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cross, childAspectRatio: aspect, crossAxisSpacing: 14, mainAxisSpacing: 14),
+                itemCount: docs.length,
+                itemBuilder: (_, i) {
+                  final d = docs[i].data() as Map<String, dynamic>;
+                  final slug = (d['kategori'] ?? docs[i].id).toString();
+                  final altBaslik = (d['altBaslik'] ?? '').toString();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 18,
+                        child: Center(child: Text(altBaslik, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: isDesktop? 11 : 10, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)))),
+                      ),
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => context.push('/hug-market/kategori/$slug'),
+                          borderRadius: BorderRadius.circular(12),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.network((d['imageUrl'] ?? '').toString(), fit: BoxFit.cover, width: double.infinity, height: double.infinity, alignment: Alignment.center, errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 11))))),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   Widget _buildCozumOrtagiBanner({required bool isDesktop}) {

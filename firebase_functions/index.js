@@ -19,7 +19,7 @@ exports.sendBroadcastNotification = onDocumentCreated({ document: 'config/broadc
   const db = admin.firestore();
   try {
     const usersSnap = await db.collection("users").get();
-    const tokens = [];
+    let tokens = [];
     usersSnap.forEach((doc) => {
       const d = doc.data();
       const t = d.fcmToken || d.fcm_token || d.token;
@@ -28,6 +28,7 @@ exports.sendBroadcastNotification = onDocumentCreated({ document: 'config/broadc
       else tokens.push(t);
     });
 
+    tokens = [...new Set(tokens)];
     if (tokens.length === 0) {
       console.log("Broadcast: Token yok");
       await event.data.ref.update({ status: "no_tokens", checkedAt: admin.firestore.FieldValue.serverTimestamp() });
@@ -136,7 +137,7 @@ exports.ozelGunKontrol = onSchedule({
     }
 
     const usersSnap = await db.collection("users").get();
-    const tokens = [];
+    let tokens = [];
     usersSnap.forEach((doc) => {
       const d = doc.data();
       const t = d.fcmToken || d.fcm_token || d.token;
@@ -145,6 +146,7 @@ exports.ozelGunKontrol = onSchedule({
       else tokens.push(t);
     });
 
+    tokens = [...new Set(tokens)];
     if (tokens.length === 0) return null;
 
     const messaging = admin.messaging();
@@ -174,8 +176,6 @@ exports.ozelGunKontrol = onSchedule({
   }
 });
 // ===================== ÖZEL GÜNLER BİTİŞ =====================
-
-
 
 // ===================== FİNANS ÖZET - V4 KESİN ÇÖZÜM (onRequest - PUBLIC) =====================
 const { onRequest } = require("firebase-functions/v2/https");
@@ -225,7 +225,6 @@ exports.finansOzet = onRequest({
     });
     // filteredDocs'u snap gibi kullanacağız
     const snap = { size: filteredDocs.length, forEach: (cb) => filteredDocs.forEach(cb), docs: filteredDocs };
-
 
     let gunlukK=0, gunlukC=0, haftalikK=0, haftalikC=0, aylikK=0, aylikC=0, yillikK=0, yillikC=0;
     const haftalikDetay = [];
@@ -287,12 +286,6 @@ exports.finansOzet = onRequest({
   }
 });
 // ===================== FİNANS ÖZET V4 BİTİŞ =====================
-
-
-
-
-
-
 
 // ===================== YENİ EKLENEN - B2B BİLDİRİM =====================
 exports.onB2BLeadCreated = onDocumentCreated({ document: 'corporate_leads/{leadId}', region: 'europe-west3' }, async (event) => {
@@ -375,7 +368,7 @@ exports.acilUstaBildirimiGonder = onDocumentCreated({ document: 'acil_cagri/{cag
     console.log(`🚨 ACIL GELDI id:${cagriId} il:${gelenIlId} ilce:${gelenIlceId} kat:${gelenKategori}`);
     try {
         const ustalarSnapshot = await admin.firestore().collection('users').where('role', '==', 'usta').get();
-        const tokens = [];
+        let tokens = [];
         ustalarSnapshot.forEach(doc => {
             const ustaData = doc.data();
             if (!ustaData.fcmToken) return;
@@ -833,3 +826,76 @@ exports.sendTeklifMail = onCall(
   }
 );
 // ===================== KATEGORI MUNHASIR TEKLIF MAIL BITIS =====================
+
+// ===================== YENI EKLENEN - SIPARIS DURUM BILDIRIMI =====================
+exports.siparisDurumBildirimi = onDocumentUpdated({ document: 'hug_market_siparisler/{siparisId}', region: 'europe-west3' }, async (event) => {
+    const onceki = event.data.before.data();
+    const yeni = event.data.after.data();
+    const siparisId = event.params.siparisId;
+
+    // Durum degismediyse cik - firma odeme isaretlemede bildirim gitmesin
+    if (!onceki || !yeni || onceki.durum === yeni.durum) return null;
+
+    const durumMetin = {
+        'hazirlaniyor': { baslik: 'Siparişin Hazırlanıyor', mesaj: 'Siparişin hazırlanmaya başlandı.' },
+        'kargoda': { baslik: 'Siparişin Yola Çıktı 🚚', mesaj: 'Siparişin kargoya verildi, yolda.' },
+        'teslim_edildi': { baslik: 'Siparişin Teslim Edildi ✅', mesaj: 'Siparişin teslim edildi. Güle güle kullan!' },
+        'iptal': { baslik: 'Siparişin İptal Edildi', mesaj: 'Siparişin iptal edildi.' },
+    };
+    const icerik = durumMetin[yeni.durum];
+    if (!icerik) return null;
+
+    const userId = yeni.userId;
+    if (!userId) {
+        console.error(`❌ SIPARIS BILDIRIM: userId yok siparisId:${siparisId}`);
+        return null;
+    }
+
+    try {
+        const db = admin.firestore();
+
+        // Uygulama ici bildirim - acil kabul ile ayni koleksiyon
+        await db.collection('bildirimler').add({
+            aliciId: userId, receiverId: userId,
+            baslik: icerik.baslik,
+            mesaj: icerik.mesaj,
+            tip: 'siparis_durum', type: 'siparis_durum',
+            siparisId: siparisId,
+            durum: yeni.durum,
+            okundu: false,
+            olusturulmaTarihi: admin.firestore.FieldValue.serverTimestamp()
+        });
+
+        // Token: once users, yoksa users_pro
+        let fcmToken = null;
+        const userDoc = await db.collection('users').doc(userId).get();
+        if (userDoc.exists) {
+            const d = userDoc.data();
+            fcmToken = d.fcmToken || d.fcm_token || d.token;
+        }
+        if (!fcmToken) {
+            const proDoc = await db.collection('users_pro').doc(userId).get();
+            if (proDoc.exists) {
+                const d = proDoc.data();
+                fcmToken = d.fcmToken || d.fcm_token || d.token;
+            }
+        }
+        if (!fcmToken) {
+            console.log(`>>> SIPARIS BILDIRIM: token yok userId:${userId}, DB yazildi push atlandi`);
+            return null;
+        }
+
+        const res = await admin.messaging().send({
+            token: fcmToken,
+            notification: { title: icerik.baslik, body: icerik.mesaj },
+            android: { priority: 'high', notification: { channelId: 'high_importance_channel', clickAction: 'FLUTTER_NOTIFICATION_CLICK' } },
+            data: { type: 'siparis_durum', siparisId: String(siparisId), durum: String(yeni.durum), click_action: 'FLUTTER_NOTIFICATION_CLICK' }
+        });
+        console.log(`✅ SIPARIS BILDIRIMI GONDERILDI: ${siparisId} -> ${yeni.durum} - ${res}`);
+        return res;
+    } catch (e) {
+        console.error("❌ Siparis bildirim hatasi:", e);
+        return null;
+    }
+});
+// ===================== SIPARIS DURUM BILDIRIMI BITIS =====================

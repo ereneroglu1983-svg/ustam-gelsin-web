@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
 import 'package:ustam_gelsin/core/services/auth_service.dart';
@@ -111,6 +112,31 @@ class _HugMarketAppHomepageState extends State<HugMarketAppHomepage> {
     if (page != null) Navigator.push(context, MaterialPageRoute(builder: (_) => page!));
   }
 
+  void _goKategoriSlug(String slug) {
+    final fileMap = {
+      'banyo-mutfak': 'banyo_mutfak.webp',
+      'temizlik': 'temizlik.webp',
+      'elektrik': 'elektrik.webp',
+      'hirdavat': 'hirdavat.webp',
+      'peyzaj': 'peyzaj.webp',
+      'tesisat-su': 'tesisat_su.webp',
+      'yapi-malzemeleri': 'yapi_malzemeleri.webp',
+      'boya-dekorasyon': 'boya_dekarasyon.webp',
+      'cati-cephe': 'cati.webp',
+      'havuz-spa': 'havuz_spa.webp',
+      'iklimlendirme': 'iklimlendirme.webp',
+      'seramik-fayans': 'seramik_fayans.webp',
+      'yalitim-izolasyon': 'yalitim.webp',
+      'yenilenebilir-enerji': 'yenilenebilir.webp',
+      'cam-aluminyum': 'cam_aluminyum.png',
+      'kapi-kilit': 'kapi_kilit.png',
+      'guvenlik-yangin-zayif-akim': 'guvenlik.png',
+      'asansor-yuruyen-merdiven': 'asansor.png',
+    };
+    final file = fileMap[slug];
+    if (file != null) _goKategori(file);
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -141,6 +167,7 @@ class _HugMarketAppHomepageState extends State<HugMarketAppHomepage> {
                       _buildHero(),
                       _buildKategoriBaslikCubugu(),
                       _buildCategories(),
+                      _buildCozumOrtaklarimiz(),
                       _buildCozumOrtagiBanner(),
                       const HugMarketFooter(),
                     ],
@@ -345,6 +372,94 @@ class _HugMarketAppHomepageState extends State<HugMarketAppHomepage> {
           );
         },
       ),
+    );
+  }
+
+  Widget _buildCozumOrtaklarimiz() {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('hug_market_bannerlar').where('aktif', isEqualTo: true).snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox.shrink();
+        final docs = snap.data!.docs.where((doc) {
+          final d = doc.data() as Map<String, dynamic>;
+          final yer = (d['gosterimYeri'] ?? '').toString();
+          return yer.isEmpty || yer == 'hug_market' || yer == 'ikisi';
+        }).toList();
+        docs.sort((a, b) {
+          final da = a.data() as Map<String, dynamic>;
+          final db = b.data() as Map<String, dynamic>;
+          final sa = (da['sira'] as num? ?? 999).toInt();
+          final sb = (db['sira'] as num? ?? 999).toInt();
+          return sa.compareTo(sb);
+        });
+        if (docs.isEmpty) return const SizedBox.shrink();
+        return Column(
+          children: [
+            Container(
+              width: double.infinity,
+              margin: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+              height: 32,
+              decoration: BoxDecoration(
+                color: const Color(0xFFB91C1C),
+                borderRadius: BorderRadius.circular(8),
+                boxShadow: [BoxShadow(color: const Color(0xFFB91C1C).withOpacity(0.18), blurRadius: 6, offset: const Offset(0, 2))],
+              ),
+              child: Center(
+                child: Text(
+                  'ÇÖZÜM ORTAKLARIMIZ',
+                  style: GoogleFonts.poppins(
+                    color: const Color(0xFF0A0A0A),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1.0,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, childAspectRatio: 1.7, crossAxisSpacing: 12, mainAxisSpacing: 12),
+                itemCount: docs.length,
+                itemBuilder: (_, i) {
+                  final d = docs[i].data() as Map<String, dynamic>;
+                  final slug = (d['kategori'] ?? docs[i].id).toString();
+                  final altBaslik = (d['altBaslik'] ?? '').toString();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 18,
+                        child: Center(child: Text(altBaslik, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)))),
+                      ),
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => _goKategoriSlug(slug),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
+                            clipBehavior: Clip.antiAlias,
+                            child: Image.network(
+                              (d['imageUrl'] ?? '').toString(),
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                              errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 11)))),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 

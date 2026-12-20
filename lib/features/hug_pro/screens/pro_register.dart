@@ -1,4 +1,3 @@
-
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:convert';
@@ -9,6 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:ustam_gelsin/services/r2_service.dart';
 import 'package:ustam_gelsin/features/hug_pro/hug_ontoloji.dart';
 
@@ -48,12 +48,29 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
   bool _obscure1 = true, _obscure2 = true;
   bool _kvkkOnay = false;
   Timestamp? _kvkkOnayZamani;
+  String _kvkkVersiyon = '1.0';
   bool _loading = false;
 
   final List<ProfesyonelDalSecimi> _secilenMeslekler = [];
   final List<Map<String, dynamic>> _belgeler = [];
   XFile? _profilFoto;
   Uint8List? _profilFotoBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _kvkkVersiyonYukle();
+  }
+
+  Future<void> _kvkkVersiyonYukle() async {
+    try {
+      final doc = await FirebaseFirestore.instance.collection('config').doc('pro_kvkk').get();
+      final v = doc.data()?['versiyon']?.toString().trim();
+      if (v != null && v.isNotEmpty && mounted) {
+        setState(() => _kvkkVersiyon = v);
+      }
+    } catch (_) {}
+  }
 
   @override
   void dispose() {
@@ -89,17 +106,60 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
   }
 
   String _hashTC(String tc) {
-    try {
-      final bytes = utf8.encode(tc + 'HUG_SALT_2026');
-      int hash = 0;
-      for (var b in bytes) {
-        hash = ((hash << 5) - hash) + b;
-        hash = hash & 0xFFFFFFFF;
-      }
-      return hash.toRadixString(16).padLeft(8, '0');
-    } catch (_) {
-      return tc.hashCode.toString();
+    if (tc.isEmpty) return '';
+    return _sha256Hex(utf8.encode(tc + 'HUG_SALT_2026'));
+  }
+
+  // SHA-256 (paketsiz, saf Dart)
+  String _sha256Hex(List<int> input) {
+    const k = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    var h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    int rotr(int x, int n) => ((x >> n) | (x << (32 - n))) & 0xFFFFFFFF;
+    final bitLen = input.length * 8;
+    final data = List<int>.from(input)..add(0x80);
+    while (data.length % 64 != 56) {
+      data.add(0);
     }
+    for (int i = 7; i >= 0; i--) {
+      data.add((bitLen >> (i * 8)) & 0xFF);
+    }
+    for (int chunk = 0; chunk < data.length; chunk += 64) {
+      final w = List<int>.filled(64, 0);
+      for (int i = 0; i < 16; i++) {
+        final j = chunk + i * 4;
+        w[i] = (data[j] << 24) | (data[j + 1] << 16) | (data[j + 2] << 8) | data[j + 3];
+      }
+      for (int i = 16; i < 64; i++) {
+        final s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+        final s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & 0xFFFFFFFF;
+      }
+      var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+      for (int i = 0; i < 64; i++) {
+        final s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        final ch = (e & f) ^ ((~e & 0xFFFFFFFF) & g);
+        final t1 = (hh + s1 + ch + k[i] + w[i]) & 0xFFFFFFFF;
+        final s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        final maj = (a & b) ^ (a & c) ^ (b & c);
+        final t2 = (s0 + maj) & 0xFFFFFFFF;
+        hh = g; g = f; f = e; e = (d + t1) & 0xFFFFFFFF;
+        d = c; c = b; b = a; a = (t1 + t2) & 0xFFFFFFFF;
+      }
+      h = [
+        (h[0] + a) & 0xFFFFFFFF, (h[1] + b) & 0xFFFFFFFF, (h[2] + c) & 0xFFFFFFFF, (h[3] + d) & 0xFFFFFFFF,
+        (h[4] + e) & 0xFFFFFFFF, (h[5] + f) & 0xFFFFFFFF, (h[6] + g) & 0xFFFFFFFF, (h[7] + hh) & 0xFFFFFFFF,
+      ];
+    }
+    return h.map((x) => x.toRadixString(16).padLeft(8, '0')).join();
   }
 
   String? _validatePassword(String? v) {
@@ -109,6 +169,23 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
     if (!RegExp(r'[a-z]').hasMatch(v)) return '1 küçük harf';
     if (!RegExp(r'[^\w\s]').hasMatch(v)) return '1 noktalama (.!*?)';
     return null;
+  }
+
+  String _turkceHata(FirebaseAuthException e) {
+    switch (e.code) {
+      case 'email-already-in-use':
+        return 'Bu email zaten kayıtlı';
+      case 'invalid-email':
+        return 'Geçersiz email adresi';
+      case 'weak-password':
+        return 'Şifre çok zayıf';
+      case 'network-request-failed':
+        return 'İnternet bağlantısı yok, bağlantınızı kontrol edin';
+      case 'too-many-requests':
+        return 'Çok fazla deneme yapıldı, biraz bekleyip tekrar deneyin';
+      default:
+        return 'Kayıt başarısız, tekrar deneyin';
+    }
   }
 
   Future<String> _uploadBytesR2(Uint8List bytes, String path) async {
@@ -148,6 +225,21 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
     } catch (e) {
       throw Exception('R2 file upload fail: $e');
     }
+  }
+
+  Future<void> _deleteR2(String path) async {
+    final dynamic r2d = _r2;
+    try {
+      await r2d.deleteFile(path);
+      return;
+    } catch (_) {}
+    try {
+      await r2d.delete(path);
+      return;
+    } catch (_) {}
+    try {
+      await r2d.removeFile(path);
+    } catch (_) {}
   }
 
   Future<void> _openAnaDalSelector() async {
@@ -214,9 +306,50 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
         actions: [TextButton(onPressed: () => Navigator.pop(context, noCtrl.text), child: const Text('Tamam', style: TextStyle(color: _gold)))],
       ),
     );
-    final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
-    if (file == null) return;
-    setState(() => _belgeler.add({'belgeTuru': belgeTuru, 'belgeNo': no ?? '', 'file': file, 'dogrulamaDurumu': 'BEKLEMEDE', 'aktifYetki': false}));
+    if (!mounted) return;
+    final kaynak = await showDialog<String>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: Colors.white,
+        title: const Text('Belge Nasıl Eklensin?', style: TextStyle(color: _black, fontSize: 14, fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined, color: _black),
+              title: const Text('Fotoğraf (Galeri)', style: TextStyle(color: _black, fontSize: 13, fontWeight: FontWeight.w600)),
+              onTap: () => Navigator.pop(context, 'FOTO'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_as_pdf_outlined, color: _black),
+              title: const Text('PDF Dosyası', style: TextStyle(color: _black, fontSize: 13, fontWeight: FontWeight.w600)),
+              onTap: () => Navigator.pop(context, 'PDF'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (kaynak == null) return;
+    if (kaynak == 'PDF') {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+        withData: true,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final picked = result.files.first;
+      Uint8List? bytes = picked.bytes;
+      if (bytes == null && picked.path != null && !kIsWeb) {
+        bytes = await File(picked.path!).readAsBytes();
+      }
+      if (bytes == null) return;
+      setState(() => _belgeler.add({'belgeTuru': belgeTuru, 'belgeNo': no ?? '', 'bytes': bytes, 'ext': 'pdf', 'dogrulamaDurumu': 'BEKLEMEDE', 'aktifYetki': false}));
+    } else {
+      final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+      if (file == null) return;
+      final bytes = await file.readAsBytes();
+      setState(() => _belgeler.add({'belgeTuru': belgeTuru, 'belgeNo': no ?? '', 'file': file, 'bytes': bytes, 'ext': 'jpg', 'dogrulamaDurumu': 'BEKLEMEDE', 'aktifYetki': false}));
+    }
   }
 
   Future<void> _showKvkkDialog() async {
@@ -299,7 +432,7 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
     );
   }
 
-  Future<void> _onKvkkChanged(bool? v) async {
+  void _onKvkkChanged(bool? v) {
     final now = Timestamp.now();
     setState(() {
       _kvkkOnay = v ?? false;
@@ -309,26 +442,8 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
         _kvkkOnayZamani = null;
       }
     });
-    if (_kvkkOnay) {
-      try {
-        final email = _emailCtrl.text.trim();
-        final docId = email.isNotEmpty ? email : 'anon_${DateTime.now().millisecondsSinceEpoch}';
-        await FirebaseFirestore.instance.collection('kvkk_onay_log').doc(docId).set({
-          'email': email,
-          'telefon': _telCtrl.text.trim(),
-          'ad': _adCtrl.text.trim(),
-          'soyad': _soyadCtrl.text.trim(),
-          'kvkkOnay': true,
-          'kvkkOnayZamani': now,
-          'kvkkVersiyon': 'v1.0',
-          'kaynak': 'pro_kvkk',
-          'configDoc': 'config/pro_kvkk',
-          'createdAt': FieldValue.serverTimestamp(),
-        }, SetOptions(merge: true));
-      } catch (e) {
-        debugPrint('KVKK log fail: $e');
-      }
-    }
+    // Log burada YAZILMIYOR - hesap yokken girişsiz yazım yok.
+    // Log, kayıt tamamlanınca uid ile _submit içinde yazılıyor.
   }
 
   bool _areAllFieldsFilled() {
@@ -381,12 +496,29 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
 
     setState(() => _loading = true);
     UserCredential? cred;
-    try {
-      try {
-        final methods = await FirebaseAuth.instance.fetchSignInMethodsForEmail(_emailCtrl.text.trim());
-        if (methods.isNotEmpty) throw Exception('Bu email zaten kayıtlı');
-      } catch (_) {}
+    final List<DocumentReference> yazilanDoclar = [];
+    final List<String> yuklenenR2Paths = [];
 
+    Future<void> geriAl() async {
+      for (final ref in yazilanDoclar.reversed) {
+        try {
+          await ref.delete();
+        } catch (_) {}
+      }
+      for (final p in yuklenenR2Paths) {
+        await _deleteR2(p);
+      }
+      if (cred != null) {
+        try {
+          await cred!.user?.delete();
+        } catch (_) {}
+      }
+      try {
+        await FirebaseAuth.instance.signOut();
+      } catch (_) {}
+    }
+
+    try {
       cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(email: _emailCtrl.text.trim(), password: _pass1Ctrl.text);
       final uid = cred.user!.uid;
 
@@ -403,22 +535,31 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
         } else {
           profilFotoUrl = await _uploadFileR2(File(_profilFoto!.path), path);
         }
+        yuklenenR2Paths.add(path);
       }
 
       final List<Map<String, dynamic>> uploadedBelgeler = [];
       for (var b in _belgeler) {
-        final XFile f = b['file'];
-        final path = 'users_pro/$uid/belgeler/${b['belgeTuru']}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+        final ext = (b['ext'] ?? 'jpg').toString();
+        final path = 'users_pro/$uid/belgeler/${b['belgeTuru']}_${DateTime.now().millisecondsSinceEpoch}.$ext';
         String url;
-        if (kIsWeb) {
-          url = await _uploadBytesR2(await f.readAsBytes(), path);
+        final Uint8List? belgeBytes = b['bytes'] as Uint8List?;
+        if (belgeBytes != null) {
+          url = await _uploadBytesR2(belgeBytes, path);
         } else {
-          url = await _uploadFileR2(File(f.path), path);
+          final XFile f = b['file'];
+          if (kIsWeb) {
+            url = await _uploadBytesR2(await f.readAsBytes(), path);
+          } else {
+            url = await _uploadFileR2(File(f.path), path);
+          }
         }
+        yuklenenR2Paths.add(path);
         uploadedBelgeler.add({
           'belgeTuru': b['belgeTuru'],
           'belgeNo': b['belgeNo'],
           'belgeUrl': url,
+          'belgeTipi': ext == 'pdf' ? 'PDF' : 'FOTO',
           'dogrulamaDurumu': 'BEKLEMEDE',
           'aktifYetki': false,
           'yuklenmeTarihi': Timestamp.now(),
@@ -427,6 +568,15 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
       }
 
       final maskedTc = _kayitTipi == KayitTipi.sahis && _tcCtrl.text.length == 11 ? '*** *** ${_tcCtrl.text.substring(7)}' : '';
+
+      // Şirket kaydında ad/soyad yetkili adından dolar, admin panel boş görmez
+      String adDegeri = _adCtrl.text.trim();
+      String soyadDegeri = _soyadCtrl.text.trim();
+      if (_kayitTipi == KayitTipi.sirket) {
+        final parcalar = _yetkiliCtrl.text.trim().split(RegExp(r'\s+'));
+        adDegeri = parcalar.isNotEmpty ? parcalar.first : '';
+        soyadDegeri = parcalar.length > 1 ? parcalar.sublist(1).join(' ') : '';
+      }
 
       final mesleklerForFirestore = _secilenMeslekler.map((e) {
         final anaDal = HugProMasterOntologyV5.anaDallar.firstWhere((a) => a.id == e.anaDalId);
@@ -440,13 +590,15 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
         };
       }).toList();
 
-      await FirebaseFirestore.instance.collection('users_pro').doc(uid).set({
+      final usersProRef = FirebaseFirestore.instance.collection('users_pro').doc(uid);
+      yazilanDoclar.add(usersProRef);
+      await usersProRef.set({
         'uid': uid,
         'kayitTipi': _kayitTipi.name,
         'tcMasked': maskedTc,
-        'tcHash': _hashTC(_tcCtrl.text),
-        'ad': _adCtrl.text.trim(),
-        'soyad': _soyadCtrl.text.trim(),
+        'tcHash': _kayitTipi == KayitTipi.sahis ? _hashTC(_tcCtrl.text) : '',
+        'ad': adDegeri,
+        'soyad': soyadDegeri,
         'vergiNo': _vdCtrl.text.trim(),
         'vergiDairesi': _vergiDairesiCtrl.text.trim(),
         'mersisNo': _mersisCtrl.text.trim(),
@@ -468,16 +620,19 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
         'kvkkOnay': _kvkkOnay,
         'kvkkOnayTarihi': _kvkkOnayZamani ?? FieldValue.serverTimestamp(),
         'kvkkOnayKaynak': 'config/pro_kvkk',
-        'kvkkVersiyon': '1.0',
+        'kvkkVersiyon': _kvkkVersiyon,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });
 
-      await FirebaseFirestore.instance.collection('admin_onay_bekleyenler').doc(uid).set({
+      final onayRef = FirebaseFirestore.instance.collection('admin_onay_bekleyenler').doc(uid);
+      yazilanDoclar.add(onayRef);
+      await onayRef.set({
         'uid': uid,
         'tip': 'PROFESYONEL',
         'email': _emailCtrl.text.trim(),
-        'ad': _adCtrl.text.trim(),
+        'ad': adDegeri,
+        'soyad': soyadDegeri,
         'meslekler': mesleklerForFirestore,
         'belgeler': uploadedBelgeler,
         'kvkkOnay': _kvkkOnay,
@@ -486,7 +641,9 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
       });
 
       for (var m in mesleklerForFirestore) {
-        await FirebaseFirestore.instance.collection('pro_meslek_index').doc('${uid}_${m['anaDalId']}_${m['altDalId']}').set({
+        final indexRef = FirebaseFirestore.instance.collection('pro_meslek_index').doc('${uid}_${m['anaDalId']}_${m['altDalId']}');
+        yazilanDoclar.add(indexRef);
+        await indexRef.set({
           'uid': uid,
           'anaDalId': m['anaDalId'],
           'altDalId': m['altDalId'],
@@ -499,21 +656,26 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
         });
       }
 
-      await FirebaseFirestore.instance.collection('kvkk_onay_log').doc(uid).set({
+      final kvkkRef = FirebaseFirestore.instance.collection('kvkk_onay_log').doc(uid);
+      yazilanDoclar.add(kvkkRef);
+      await kvkkRef.set({
         'uid': uid,
         'email': _emailCtrl.text.trim(),
         'telefon': _telCtrl.text.trim(),
-        'ad': _adCtrl.text.trim(),
-        'soyad': _soyadCtrl.text.trim(),
+        'ad': adDegeri,
+        'soyad': soyadDegeri,
         'kvkkOnay': true,
         'kvkkOnayZamani': _kvkkOnayZamani ?? FieldValue.serverTimestamp(),
-        'kvkkVersiyon': '1.0',
+        'kvkkVersiyon': _kvkkVersiyon,
         'kaynak': 'pro_kvkk',
         'configDoc': 'config/pro_kvkk',
         'meslekler': mesleklerForFirestore,
         'belgeSayisi': uploadedBelgeler.length,
         'createdAt': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
+
+      // Onay bekleyen pro girişli kalmasın
+      await FirebaseAuth.instance.signOut();
 
       if (!mounted) return;
       showDialog(
@@ -527,18 +689,10 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
         ),
       );
     } on FirebaseAuthException catch (e) {
-      if (cred != null) {
-        try {
-          await cred.user?.delete();
-        } catch (_) {}
-      }
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message ?? 'Kayıt hatası')));
+      await geriAl();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_turkceHata(e))));
     } catch (e) {
-      if (cred != null) {
-        try {
-          await cred.user?.delete();
-        } catch (_) {}
-      }
+      await geriAl();
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e')));
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -775,7 +929,7 @@ class _ProRegisterScreenState extends State<ProRegisterScreen> {
                         children: [
                           Container(width: 6, height: 6, decoration: const BoxDecoration(color: _gold, shape: BoxShape.circle)),
                           const SizedBox(width: 10),
-                          Expanded(child: Text('${b['belgeTuru']} - No: ${b['belgeNo']}', style: const TextStyle(fontSize: 12, color: _black, fontWeight: FontWeight.w600))),
+                          Expanded(child: Text('${b['belgeTuru']} - No: ${b['belgeNo']}${b['ext'] == 'pdf' ? ' (PDF)' : ''}', style: const TextStyle(fontSize: 12, color: _black, fontWeight: FontWeight.w600))),
                           const Text('BEKLEMEDE', style: TextStyle(fontSize: 8, letterSpacing: 1, color: _gray, fontWeight: FontWeight.bold)),
                           const SizedBox(width: 8),
                           GestureDetector(onTap: () => setState(() => _belgeler.remove(b)), child: const Icon(Icons.close, size: 14, color: _gray)),

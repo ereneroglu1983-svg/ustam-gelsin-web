@@ -8,6 +8,7 @@ import 'profil/pro_gelen_teklifler.dart';
 import 'profil/pro_projelerim.dart';
 import 'profil/pro_tamamlanan.dart';
 import 'profil/pro_cuzdan.dart';
+import 'package:ustam_gelsin/features/hug_market/siparis_takip_sayfasi.dart';
 
 const _black = Color(0xFF0B0B0B);
 const _dark = Color(0xFF111111);
@@ -233,11 +234,12 @@ class _ProProfilScreenState extends State<ProProfilScreen> {
               _proMenuTile(n: '03', title: 'PROJELER', desc: 'TEKLİF VERİLEN - RED EDİLEN - DEVAM EDEN', icon: Icons.folder_open_outlined, onTap: () { Navigator.push(context, MaterialPageRoute(builder: (_) => const ProProjelerimScreen())); }, hasBadge: true),
               _proMenuTile(n: '04', title: 'TAMAMLANAN PROJELER', desc: 'Künyende görünecek - $tamamlanan proje', icon: Icons.verified_outlined, isGold: true, onTap: () { Navigator.push(context, MaterialPageRoute(builder: (_) => const ProTamamlananScreen())); }),
               _proMenuTile(n: '05', title: 'CÜZDAN', desc: 'Abonelik al / Para yükle / Bakiye', icon: Icons.account_balance_wallet_outlined, onTap: () { Navigator.push(context, MaterialPageRoute(builder: (_) => const ProCuzdanScreen())); }),
+              _proMenuTile(n: '06', title: 'SİPARİŞLERİM', desc: 'HUG Market siparişlerini takip et', icon: Icons.shopping_bag_outlined, onTap: () { Navigator.push(context, MaterialPageRoute(builder: (_) => const SiparisTakipSayfasi())); }),
               const SizedBox(height: 24),
               Container(height: 1, color: Colors.black12, margin: const EdgeInsets.symmetric(horizontal: 16)),
               const SizedBox(height: 8),
-              _proMenuTile(n: '06', title: 'ÇIKIŞ YAP', desc: 'Hesaptan çık', icon: Icons.logout, isExit: true, onTap: () => _cikisYap()),
-              _proMenuTile(n: '07', title: 'HESABIMI KALICI OLARAK SİL', desc: 'Tüm veriler silinir - geri alınamaz', icon: Icons.delete_forever_outlined, isDanger: true, onTap: () => _showDeleteDialog()),
+              _proMenuTile(n: '07', title: 'ÇIKIŞ YAP', desc: 'Hesaptan çık', icon: Icons.logout, isExit: true, onTap: () => _cikisYap()),
+              _proMenuTile(n: '08', title: 'HESABIMI KALICI OLARAK SİL', desc: 'Tüm veriler silinir - geri alınamaz', icon: Icons.delete_forever_outlined, isDanger: true, onTap: () => _showDeleteDialog()),
               const SizedBox(height: 32),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),

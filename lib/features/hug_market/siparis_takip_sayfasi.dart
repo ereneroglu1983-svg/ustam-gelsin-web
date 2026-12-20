@@ -11,21 +11,19 @@ class SiparisTakipSayfasi extends StatefulWidget {
 class _SiparisTakipSayfasiState extends State<SiparisTakipSayfasi> {
   final _firestore = FirebaseFirestore.instance;
 
+  // DUZELTILDI: admin kumandasiyla birebir ayni durumlar
   final Map<String, int> _durumStep = {
     'hazirlaniyor': 0,
-    'onaylandi': 1,
-    'kargoda': 2,
-    'dagitimda': 3,
-    'teslim_edildi': 4,
+    'kargoda': 1,
+    'teslim_edildi': 2,
   };
 
   String _durumText(String durum) {
     switch (durum) {
       case 'hazirlaniyor': return 'Hazırlanıyor';
-      case 'onaylandi': return 'Onaylandı';
-      case 'kargoda': return 'Kargoda';
-      case 'dagitimda': return 'Dağıtımda';
+      case 'kargoda': return 'Yola Çıktı';
       case 'teslim_edildi': return 'Teslim Edildi';
+      case 'iptal': return 'İptal Edildi';
       default: return durum;
     }
   }
@@ -33,8 +31,8 @@ class _SiparisTakipSayfasiState extends State<SiparisTakipSayfasi> {
   Color _durumColor(String durum) {
     switch (durum) {
       case 'teslim_edildi': return const Color(0xFF10B981);
-      case 'dagitimda': case 'kargoda': return const Color(0xFF3B82F6);
-      case 'onaylandi': return const Color(0xFFF59E0B);
+      case 'kargoda': return const Color(0xFF3B82F6);
+      case 'iptal': return Colors.red;
       default: return const Color(0xFFDC143C);
     }
   }
@@ -102,19 +100,34 @@ class _SiparisTakipSayfasiState extends State<SiparisTakipSayfasi> {
                     Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: _durumColor(durum).withOpacity(0.12), borderRadius: BorderRadius.circular(20)), child: Text(_durumText(durum), style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w700, color: _durumColor(durum)))),
                   ])),
 
-                  // Steps
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(children: List.generate(5, (step) {
-                    final isDone = step <= currentStep;
-                    final isLast = step == 4;
-                    return Expanded(child: Row(children: [
-                      Column(children: [
-                        Container(width: 28, height: 28, decoration: BoxDecoration(color: isDone? _durumColor(durum) : const Color(0xFFE2E8F0), shape: BoxShape.circle), child: Icon(isDone? Icons.check : Icons.circle, size: 14, color: isDone? Colors.white : Colors.grey)),
-                        const SizedBox(height: 4),
-                        Text(['Hazır', 'Onay', 'Kargo', 'Dağıtım', 'Teslim'][step], style: GoogleFonts.poppins(fontSize: 9, fontWeight: isDone? FontWeight.w700 : FontWeight.w400, color: isDone? Colors.black : Colors.grey)),
-                      ]),
-                      if (!isLast) Expanded(child: Container(height: 2, margin: const EdgeInsets.only(bottom: 16), color: step < currentStep? _durumColor(durum) : const Color(0xFFE2E8F0))),
-                    ]));
-                  }))),
+                  // Steps - DUZELTILDI: 3 adim, iptalde kirmizi bant
+                  if (durum == 'iptal')
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(color: Colors.red.withOpacity(0.08), borderRadius: BorderRadius.circular(10), border: Border.all(color: Colors.red.withOpacity(0.4))),
+                        child: Row(children: [
+                          const Icon(Icons.cancel, color: Colors.red, size: 18),
+                          const SizedBox(width: 8),
+                          Text('Bu sipariş iptal edildi.', style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.red)),
+                        ]),
+                      ),
+                    )
+                  else
+                    Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Row(children: List.generate(3, (step) {
+                      final isDone = step <= currentStep;
+                      final isLast = step == 2;
+                      return Expanded(child: Row(children: [
+                        Column(children: [
+                          Container(width: 28, height: 28, decoration: BoxDecoration(color: isDone? _durumColor(durum) : const Color(0xFFE2E8F0), shape: BoxShape.circle), child: Icon(isDone? Icons.check : Icons.circle, size: 14, color: isDone? Colors.white : Colors.grey)),
+                          const SizedBox(height: 4),
+                          Text(['Hazırlanıyor', 'Yola Çıktı', 'Teslim'][step], style: GoogleFonts.poppins(fontSize: 9, fontWeight: isDone? FontWeight.w700 : FontWeight.w400, color: isDone? Colors.black : Colors.grey)),
+                        ]),
+                        if (!isLast) Expanded(child: Container(height: 2, margin: const EdgeInsets.only(bottom: 16), color: step < currentStep? _durumColor(durum) : const Color(0xFFE2E8F0))),
+                      ]));
+                    }))),
 
                   const Divider(height: 24),
 

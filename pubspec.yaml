@@ -27,6 +27,7 @@ dependencies:
   google_fonts: ^6.2.1
   url_launcher: ^6.3.1
   image_picker: ^1.1.2
+  file_picker: ^8.1.2
   geolocator: ^11.0.0
   geocoding: ^3.0.0
   dart_geohash: ^2.1.0
@@ -167,7 +168,7 @@ flutter:
     - assets/meslek_resimleri/yerdenisitma.png
     - assets/meslek_resimleri/cilingir.png
     - assets/data/yorumlar.json
-    - assets/images/ai_page.png
+    - assets/images/ai_page.webp
     - assets/images/usta_rozet.png
     - assets/data/firebase_fiyatlar/
     - assets/hug_market/hug_logo.png

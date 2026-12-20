@@ -32,7 +32,7 @@ function getSehirIsim(sehir_id: any): string {
   try {
     const sehirler = loadSehirler();
     const s = sehirler.find((x) => x.sehir_id.toString().trim() === sehir_id.toString().trim());
-    return s? s.sehir_adi : "Istanbul";
+    return s ? s.sehir_adi : "Istanbul";
   } catch { return "Istanbul"; }
 }
 function getIlceIsim(ilce_id: any): string {
@@ -40,7 +40,7 @@ function getIlceIsim(ilce_id: any): string {
   try {
     const ilceler = loadIlceler();
     const i = ilceler.find((x) => x.ilce_id.toString().trim() === ilce_id.toString().trim());
-    return i? i.ilce_adi : "";
+    return i ? i.ilce_adi : "";
   } catch { return ""; }
 }
 function formatPhone(phone: string): string {
@@ -57,22 +57,55 @@ export const checkout = onCall(
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Giris gerekli");
     const uid = request.auth.uid;
-    const { amount, platform } = request.data as { amount: number; platform?: string };
-    if (typeof amount!== "number" || amount < 10) throw new HttpsError("invalid-argument", "Gecersiz tutar");
+    const { amount, platform, tip, urunler, yasalOnayId } = request.data as {
+      amount: number; platform?: string; tip?: string; yasalOnayId?: string;
+      urunler?: Array<{ id: string; ad: string; fiyat: number; adet?: number; kategori?: string; cozumOrtagi?: string; komisyon?: number }>;
+    };
+    if (typeof amount !== "number" || amount < 10) throw new HttpsError("invalid-argument", "Gecersiz tutar");
+
+    const isSiparis = tip === "siparis";
+    // YENI: sipariste yasal onay zorunlu
+    if (isSiparis && !yasalOnayId) throw new HttpsError("invalid-argument", "Yasal onay eksik");
+    let basketItems: any[] = [];
+    if (isSiparis) {
+      if (!Array.isArray(urunler) || urunler.length === 0) throw new HttpsError("invalid-argument", "Sepet bos");
+      let toplam = 0;
+      for (const u of urunler) {
+        const adet = Math.max(1, Math.floor(Number(u.adet || 1)));
+        const fiyat = Number(u.fiyat);
+        if (!u.id || !u.ad || !(fiyat > 0)) throw new HttpsError("invalid-argument", "Gecersiz urun");
+        toplam += fiyat * adet;
+        basketItems.push({
+          id: String(u.id).substring(0, 50),
+          name: `${String(u.ad).substring(0, 80)} x${adet}`,
+          category1: String(u.kategori || "HUG Market").substring(0, 50),
+          itemType: "PHYSICAL",
+          price: (fiyat * adet).toFixed(2),
+        });
+      }
+      if (Math.abs(toplam - amount) > 0.01) throw new HttpsError("invalid-argument", "Tutar sepetle uyusmuyor");
+    }
 
     const apiKey = API_KEY.value()?.trim();
     const secretKey = SECRET_KEY.value()?.trim();
-    if (!apiKey ||!secretKey) throw new HttpsError("failed-precondition", "API anahtari yok");
+    if (!apiKey || !secretKey) throw new HttpsError("failed-precondition", "API anahtari yok");
 
-    // === HUG PRO DESTEĞİ: önce users, yoksa users_pro ===
     let userSnap = await db.collection("users").doc(uid).get();
     let userData: any;
+    let userCollection = "users";
     if (userSnap.exists) {
       userData = userSnap.data()!;
     } else {
       const proSnap = await db.collection("users_pro").doc(uid).get();
       if (!proSnap.exists) throw new HttpsError("not-found", "Kullanici bulunamadi");
       userData = proSnap.data()!;
+      userCollection = "users_pro";
+    }
+
+    // YENI: onay dokumani bu kullaniciya mi ait
+    if (isSiparis) {
+      const onaySnap = await db.collection(userCollection).doc(uid).collection("yasal_onaylar").doc(yasalOnayId!).get();
+      if (!onaySnap.exists) throw new HttpsError("failed-precondition", "Yasal onay bulunamadi");
     }
 
     const firstName = (userData.firstName || userData.adSoyad?.split(" ")[0] || userData.yetkiliAdSoyad?.split(" ")[0] || userData.name?.split(" ")[0] || "Usta").substring(0, 50);
@@ -96,12 +129,18 @@ export const checkout = onCall(
     const iyzipay = new Iyzipay({ apiKey, secretKey, uri: "https://api.iyzipay.com" });
 
     const conversationId = `${uid.substring(0, 8)}_${Date.now()}`.substring(0, 30);
-    const basketId = `WALLET_${uid.substring(0, 5)}_${Date.now()}`;
+    const basketId = isSiparis ? `SIPARIS_${uid.substring(0, 5)}_${Date.now()}` : `WALLET_${uid.substring(0, 5)}_${Date.now()}`;
     const priceStr = amount.toFixed(2);
     const incomingPlatform = (platform || "mobile").toString();
     const callbackUrl = `https://europe-west3-device-streaming-6f29b03c.cloudfunctions.net/callback?platform=${incomingPlatform}`;
-    const createdAt = userData.createdAt?.toDate? userData.createdAt.toDate() : new Date("2023-01-01");
+    const createdAt = userData.createdAt?.toDate ? userData.createdAt.toDate() : new Date("2023-01-01");
     const formatDate = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
+
+    if (!isSiparis) {
+      basketItems = [{ id: "WALLET_TOPUP", name: "Cuzdan Bakiye Yukleme", category1: "Cuzdan", itemType: Iyzipay.BASKET_ITEM_TYPE.VIRTUAL, price: priceStr }];
+    } else {
+      basketItems = basketItems.map((b) => ({ ...b, itemType: Iyzipay.BASKET_ITEM_TYPE.PHYSICAL }));
+    }
 
     const requestData = {
       locale: Iyzipay.LOCALE.TR,
@@ -142,24 +181,24 @@ export const checkout = onCall(
         address: adres,
         zipCode: "34000",
       },
-      basketItems: [{ id: "WALLET_TOPUP", name: "Cuzdan Bakiye Yukleme", category1: "Cuzdan", itemType: Iyzipay.BASKET_ITEM_TYPE.VIRTUAL, price: priceStr }],
+      basketItems,
     };
 
     return new Promise((resolve, reject) => {
       iyzipay.checkoutFormInitialize.create(requestData, async (err: any, result: any) => {
         if (err) return reject(new HttpsError("internal", `Iyzico SDK: ${err}`));
-        if (result.status!== "success") return reject(new HttpsError("internal", `Iyzico: ${result.errorMessage} (${result.errorCode})`));
-
-        console.log("========== IYZICO RESULT ==========");
-        console.log("RESULT KEYS =", Object.keys(result));
-        console.log("paymentPageUrl =", result.paymentPageUrl);
-        console.log("token =", result.token);
-        console.log("checkoutFormContent =",!!result.checkoutFormContent);
-        console.log(JSON.stringify(result, null, 2));
-        console.log("===================================");
+        if (result.status !== "success") return reject(new HttpsError("internal", `Iyzico: ${result.errorMessage} (${result.errorCode})`));
 
         await db.collection("pending_payments").doc(result.token).set({
-          uid, amount, conversationId, basketId, city, district, realIp, platform: incomingPlatform, status: "initialized", createdAt: admin.firestore.FieldValue.serverTimestamp(),
+          uid, amount, conversationId, basketId, city, district, realIp,
+          platform: incomingPlatform, status: "initialized",
+          tip: isSiparis ? "siparis" : "bakiye",
+          ...(isSiparis ? {
+            urunler,
+            yasalOnayId,
+            alici: { adSoyad: `${firstName} ${lastName}`, email, phone, adres, city, district, userCollection },
+          } : {}),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
         });
 
         resolve({

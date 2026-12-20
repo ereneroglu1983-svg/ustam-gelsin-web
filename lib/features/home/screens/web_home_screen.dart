@@ -26,6 +26,24 @@ import 'package:ustam_gelsin/features/admin/screens/admin_dashboard.dart';
 import 'package:ustam_gelsin/features/hug_market/hug_market_homepage.dart';
 import 'package:ustam_gelsin/features/hug_pro/hug_pro_home.dart';
 import 'package:ustam_gelsin/features/home/screens/hug_proje_ilanlari.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/mutfak_banyo.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/temizlik.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/elektrik.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/hirdavat.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/peyzaj.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/su_tesisat.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/yapi_malzemeleri.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/boya.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/cati.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/havuz.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/iklimlendirme.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/seramik.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/yalitim.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/yenilenebilir.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/cam_aluminyum.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/kapi_kilit.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/guvenlik.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/asansor.dart';
 
 Future<void> showSozlesmeDialog(BuildContext context, String documentId, String defaultBaslik) async {
   showDialog(context: context, barrierDismissible: false, builder: (_) => const Center(child: CircularProgressIndicator()));
@@ -102,6 +120,30 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
     } catch (_) { if (!mounted) return; setState(() => _isLocationLoading = false); }
   }
   void _setFallback() { if (!mounted) return; setState(() { _lat = null; _lng = null; _isLocationLoading = false; }); }
+  void _goKategoriSlug(String slug) {
+    Widget? page;
+    switch (slug) {
+      case 'banyo-mutfak': page = const MutfakBanyoKategoriPage(); break;
+      case 'temizlik': page = const TemizlikKategoriPage(); break;
+      case 'elektrik': page = const ElektrikKategoriPage(); break;
+      case 'hirdavat': page = const HirdavatKategoriPage(); break;
+      case 'peyzaj': page = const PeyzajKategoriPage(); break;
+      case 'tesisat-su': page = const TesisatKategoriPage(); break;
+      case 'yapi-malzemeleri': page = const YapiMalzemeleriKategoriPage(); break;
+      case 'boya-dekorasyon': page = const BoyaDekorasyonKategoriPage(); break;
+      case 'cati-cephe': page = const CatiCepheKategoriPage(); break;
+      case 'havuz-spa': page = const HavuzSpaKategoriPage(); break;
+      case 'iklimlendirme': page = const IsitmaSogutmaKategoriPage(); break;
+      case 'seramik-fayans': page = const SeramikFayansKategoriPage(); break;
+      case 'yalitim-izolasyon': page = const YalitimIzolasyonKategoriPage(); break;
+      case 'yenilenebilir-enerji': page = const YenilenebilirEnerjiKategoriPage(); break;
+      case 'cam-aluminyum': page = const CamAluminyumKategoriPage(); break;
+      case 'kapi-kilit': page = const KapiKilitKategoriPage(); break;
+      case 'guvenlik-yangin-zayif-akim': page = const GuvenlikKategoriPage(); break;
+      case 'asansor-yuruyen-merdiven': page = const AsansorKategoriPage(); break;
+    }
+    if (page != null) Navigator.push(context, MaterialPageRoute(builder: (_) => page!));
+  }
   @override
   Widget build(BuildContext context) {
     if (!kIsWeb) return const Scaffold(body: SizedBox.shrink());
@@ -118,6 +160,7 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
             _buildHeader(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
             _buildHero(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
             _buildHugMarketBanner(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
+            _buildCozumOrtaklarimiz(isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
             _buildTrustBar(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
             _buildHowItWorks(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
             _buildCanliIlanlarSection(isMobile: isMobile, isTablet: isTablet),
@@ -185,6 +228,90 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
     final hugMarketImage = ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(children: [Image.asset('assets/hug_market/hugmarket.png', fit: BoxFit.contain, width: double.infinity, errorBuilder: (c, e, s) => Container(height: 240, color: Colors.grey[100], child: const Center(child: Icon(Icons.image_not_supported_outlined, color: Colors.grey, size: 40)))), Positioned(top: 10, right: 10, child: InkWell(onTap: goToHugMarket, borderRadius: BorderRadius.circular(20), child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7), decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(20)), child: Text("Marketi Keşfet →", style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11)))))]));
     final bannerInner = Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5E7EB), width: 1.5)), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5), decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5E7EB), width: 1)), child: Text("HUG EKOSİSTEMİ", style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: const Color(0xFF6B7280)))), const SizedBox(height: 10), isMobile ? Column(children: [InkWell(onTap: goToHugPro, borderRadius: BorderRadius.circular(12), child: hugProImage), const SizedBox(height: 12), InkWell(onTap: goToHugMarket, borderRadius: BorderRadius.circular(12), child: hugMarketImage)]) : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Padding(padding: const EdgeInsets.only(right: 6), child: InkWell(onTap: goToHugPro, borderRadius: BorderRadius.circular(12), child: hugProImage))), Expanded(child: Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: goToHugMarket, borderRadius: BorderRadius.circular(12), child: hugMarketImage)))])])));
     return Container(margin: EdgeInsets.fromLTRB(hMargin, 0, hMargin, 20), child: bannerInner);
+  }
+  Widget _buildCozumOrtaklarimiz({required bool isMobile, required bool isTablet, required bool isDesktop}) {
+    final hMargin = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('hug_market_bannerlar').where('aktif', isEqualTo: true).snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox.shrink();
+        final docs = snap.data!.docs.where((doc) {
+          final d = doc.data() as Map<String, dynamic>;
+          final yer = (d['gosterimYeri'] ?? '').toString();
+          return yer.isEmpty || yer == 'ana_sayfa' || yer == 'ikisi';
+        }).toList();
+        docs.sort((a, b) {
+          final da = a.data() as Map<String, dynamic>;
+          final db = b.data() as Map<String, dynamic>;
+          final sa = (da['sira'] as num? ?? 999).toInt();
+          final sb = (db['sira'] as num? ?? 999).toInt();
+          return sa.compareTo(sb);
+        });
+        if (docs.isEmpty) return const SizedBox.shrink();
+        return Container(
+          margin: EdgeInsets.fromLTRB(hMargin, 0, hMargin, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: double.infinity,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFB91C1C),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [BoxShadow(color: const Color(0xFFB91C1C).withOpacity(0.18), blurRadius: 6, offset: const Offset(0, 2))],
+                ),
+                child: Center(
+                  child: Text(
+                    'ÇÖZÜM ORTAKLARIMIZ',
+                    style: GoogleFonts.poppins(color: const Color(0xFF0A0A0A), fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 1.0),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: isMobile ? 2 : isTablet ? 3 : 4, childAspectRatio: 1.4, crossAxisSpacing: 14, mainAxisSpacing: 14),
+                itemCount: docs.length,
+                itemBuilder: (_, i) {
+                  final d = docs[i].data() as Map<String, dynamic>;
+                  final slug = (d['kategori'] ?? docs[i].id).toString();
+                  final altBaslik = (d['altBaslik'] ?? '').toString();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        height: 20,
+                        child: Center(child: Text(altBaslik, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)))),
+                      ),
+                      const SizedBox(height: 4),
+                      Expanded(
+                        child: InkWell(
+                          onTap: () => _goKategoriSlug(slug),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Container(
+                            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
+                            clipBehavior: Clip.antiAlias,
+                            child: Image.network(
+                              (d['imageUrl'] ?? '').toString(),
+                              fit: BoxFit.cover,
+                              width: double.infinity,
+                              height: double.infinity,
+                              errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 11)))),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
   Widget _buildTrustBar(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
     final hMargin = isMobile ? 16.0 : isTablet ? 24.0 : 80.0; final hPad = isMobile ? 16.0 : 40.0;

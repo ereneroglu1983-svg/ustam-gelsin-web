@@ -1,4 +1,4 @@
-// lib/main.dart - FINAL REVIZE - HIZLI AÇILIŞ + BEYAZ EKRAN FIX + HUG MARKET ROUTE FIX + B ŞIKKI ADMIN EKLENDI - IMPORT FIX + KOMSU HELPER EKLENDI + ANALYTICS EKLENDI + HUG PROJE ROUTE EKLENDI + FIRESTORE WEB FIX b815 + PRO ISLEMLERI WEB ROUTE EKLENDI
+// lib/main.dart - FINAL REVIZE - HIZLI AÇILIŞ + BEYAZ EKRAN FIX + HUG MARKET ROUTE FIX + B ŞIKKI ADMIN EKLENDI - IMPORT FIX + KOMSU HELPER EKLENDI + ANALYTICS EKLENDI + HUG PROJE ROUTE EKLENDI + FIRESTORE WEB FIX b815 + PRO ISLEMLERI WEB ROUTE EKLENDI + KATEGORI GENEL EKLENDI
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -50,6 +50,7 @@ import 'package:ustam_gelsin/features/hug_market/kategoriler/cam_aluminyum.dart'
 import 'package:ustam_gelsin/features/hug_market/kategoriler/kapi_kilit.dart';
 import 'package:ustam_gelsin/features/hug_market/kategoriler/guvenlik.dart';
 import 'package:ustam_gelsin/features/hug_market/kategoriler/asansor.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/kategori_genel.dart'; // KATEGORI GENEL - GERCEK URUN VARSA SAHTE GITTI - YENI
 
 // B ŞIKKI - HUG MARKET ADMIN - V11 TEK KOMUTA - SHELL SILINDI, MOTOR EKLENDI
 import 'package:ustam_gelsin/features/admin/hug_market/kategori_munhasir_motoru.dart';
@@ -64,6 +65,7 @@ import 'package:ustam_gelsin/web_dosyalari/pro_islemleri_web.dart';
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  if (message.notification != null) return;
   await NotificationService().showLocalNotification(message);
 }
 
@@ -102,26 +104,28 @@ final GoRouter _router = GoRouter(
           path: 'kategori/:slug',
           builder: (c, s) {
             final slug = s.pathParameters['slug']!;
+            // KATEGORI GENEL: gercek urun varsa sahte gider, yoksa eski sayfa
             switch (slug) {
-              case 'banyo-mutfak': return const MutfakBanyoKategoriPage();
-              case 'temizlik': return const TemizlikKategoriPage();
-              case 'elektrik': return const ElektrikKategoriPage();
-              case 'hirdavat': return const HirdavatKategoriPage();
-              case 'peyzaj': return const PeyzajKategoriPage();
-              case 'tesisat-su': return const TesisatKategoriPage();
-              case 'yapi-malzemeleri': return const YapiMalzemeleriKategoriPage();
-              case 'boya-dekorasyon': return const BoyaDekorasyonKategoriPage();
-              case 'cati-cephe': return const CatiCepheKategoriPage();
-              case 'havuz-spa': return const HavuzSpaKategoriPage();
-              case 'iklimlendirme': return const IsitmaSogutmaKategoriPage();
-              case 'seramik-fayans': return const SeramikFayansKategoriPage();
-              case 'yalitim-izolasyon': return const YalitimIzolasyonKategoriPage();
-              case 'yenilenebilir-enerji': return const YenilenebilirEnerjiKategoriPage();
-              case 'cam-aluminyum': return const CamAluminyumKategoriPage();
-              case 'kapi-kilit': return const KapiKilitKategoriPage();
-              case 'guvenlik-yangin-zayif-akim': return const GuvenlikKategoriPage();
-              case 'asansor-yuruyen-merdiven': return const AsansorKategoriPage();
-              default: return const HugMarketHomepage();
+              case 'banyo-mutfak': return KategoriGenelPage(slug: slug, baslik: 'Banyo & Mutfak', fallback: const MutfakBanyoKategoriPage());
+              case 'temizlik': return KategoriGenelPage(slug: slug, baslik: 'Temizlik & Hijyen', fallback: const TemizlikKategoriPage());
+              case 'elektrik': return KategoriGenelPage(slug: slug, baslik: 'Elektrik & Aydınlatma', fallback: const ElektrikKategoriPage());
+              case 'hirdavat': return KategoriGenelPage(slug: slug, baslik: 'Hırdavat & İş Güvenliği', fallback: const HirdavatKategoriPage());
+              case 'peyzaj': return KategoriGenelPage(slug: slug, baslik: 'Bahçe & Peyzaj', fallback: const PeyzajKategoriPage());
+              case 'tesisat-su': return KategoriGenelPage(slug: slug, baslik: 'Tesisat & Su', fallback: const TesisatKategoriPage());
+              case 'yapi-malzemeleri': return KategoriGenelPage(slug: slug, baslik: 'Yapı Malzemeleri', fallback: const YapiMalzemeleriKategoriPage());
+              case 'boya-dekorasyon': return KategoriGenelPage(slug: slug, baslik: 'Boya & Dekorasyon', fallback: const BoyaDekorasyonKategoriPage());
+              case 'cati-cephe': return KategoriGenelPage(slug: slug, baslik: 'Çatı & Cephe', fallback: const CatiCepheKategoriPage());
+              case 'havuz-spa': return KategoriGenelPage(slug: slug, baslik: 'Havuz & Spa', fallback: const HavuzSpaKategoriPage());
+              case 'iklimlendirme': return KategoriGenelPage(slug: slug, baslik: 'Isıtma, Soğutma & İklimlendirme', fallback: const IsitmaSogutmaKategoriPage());
+              case 'seramik-fayans': return KategoriGenelPage(slug: slug, baslik: 'Seramik & Fayans', fallback: const SeramikFayansKategoriPage());
+              case 'yalitim-izolasyon': return KategoriGenelPage(slug: slug, baslik: 'Yalıtım & İzolasyon', fallback: const YalitimIzolasyonKategoriPage());
+              case 'yenilenebilir-enerji': return KategoriGenelPage(slug: slug, baslik: 'Yenilenebilir Enerji', fallback: const YenilenebilirEnerjiKategoriPage());
+              case 'cam-aluminyum': return KategoriGenelPage(slug: slug, baslik: 'Cam & Alüminyum', fallback: const CamAluminyumKategoriPage());
+              case 'kapi-kilit': return KategoriGenelPage(slug: slug, baslik: 'Kapı & Kilit', fallback: const KapiKilitKategoriPage());
+              case 'guvenlik-yangin-zayif-akim': return KategoriGenelPage(slug: slug, baslik: 'Güvenlik & Yangın', fallback: const GuvenlikKategoriPage());
+              case 'asansor-yuruyen-merdiven': return KategoriGenelPage(slug: slug, baslik: 'Asansör & Yürüyen Merdiven', fallback: const AsansorKategoriPage());
+            // Admin'den acilan yeni bolumler buraya duser, yeni dart gerekmez
+              default: return KategoriGenelPage(slug: slug, baslik: slug.replaceAll('-', ' '), fallback: const HugMarketHomepage());
             }
           },
         ),

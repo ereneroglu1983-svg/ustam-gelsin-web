@@ -12,6 +12,9 @@ class WebviewPaymentScreen extends StatefulWidget {
   final String? checkoutFormContent;
   final String orderId;
   final String conversationId;
+  // YENI: siparis odemesinde basarida sepeti bosaltmak icin, bakiyede bos birakilir
+  final VoidCallback? onPaymentSuccess;
+  final String? successMessage;
 
   const WebviewPaymentScreen({
     super.key,
@@ -19,6 +22,8 @@ class WebviewPaymentScreen extends StatefulWidget {
     this.checkoutFormContent,
     required this.orderId,
     this.conversationId = '',
+    this.onPaymentSuccess,
+    this.successMessage,
   });
 
   factory WebviewPaymentScreen.fromUrl({Key? key, required String paymentUrl, required String orderId}) {
@@ -82,7 +87,7 @@ class _WebviewPaymentScreenState extends State<WebviewPaymentScreen> {
             debugPrint("WEBVIEW NAVIGATION: $url");
 
             if (url.startsWith('hemenustam://payment-success') || url.startsWith(IyzicoConfig.successUrl)) {
-              _finishWithResult(true, "Ödeme başarılı! Bakiye güncelleniyor...");
+              _finishWithResult(true, widget.successMessage ?? "Ödeme başarılı! Bakiye güncelleniyor...");
               return NavigationDecision.prevent;
             }
             if (url.startsWith('hemenustam://payment-fail') || url.startsWith(IyzicoConfig.failUrl)) {
@@ -106,6 +111,7 @@ class _WebviewPaymentScreenState extends State<WebviewPaymentScreen> {
   void _finishWithResult(bool success, String message) {
     if (_hasFinished) return;
     _hasFinished = true;
+    if (success) widget.onPaymentSuccess?.call();
     if (!mounted) return;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(builder: (_) => OdemeSonucScreen(isSuccess: success, message: message)),

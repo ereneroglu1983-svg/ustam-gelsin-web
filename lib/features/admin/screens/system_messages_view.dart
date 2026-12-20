@@ -1,5 +1,4 @@
-
-// lib/features/admin/screens/system_messages_view.dart - YENI - SISTEM MESAJLARI
+// lib/features/admin/screens/system_messages_view.dart - V3 FIRMA ODEME TAKIBI - TAM
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
@@ -36,13 +35,160 @@ class _SystemMessagesViewState extends State<SystemMessagesView> {
     await _firestore.collection('admin_messages').doc(docId).delete();
   }
 
+  // === SIPARIS DURUM KUMANDASI ===
+  static const Map<String, String> _durumlar = {
+    'hazirlaniyor': 'Hazırlanıyor',
+    'kargoda': 'Kargoda',
+    'teslim_edildi': 'Teslim Edildi',
+    'iptal': 'İptal',
+  };
+
+  Future<void> _siparisDurumGuncelle(String siparisId, String durum) async {
+    await _firestore.collection('hug_market_siparisler').doc(siparisId).update({
+      'durum': durum,
+      'durumGuncellemeTarihi': FieldValue.serverTimestamp(),
+      // YENI: teslim damgasi, firma odeme tarihi buradan +7 gun
+      if (durum == 'teslim_edildi') 'teslimTarihi': FieldValue.serverTimestamp(),
+    });
+  }
+
+  // === YENI: FIRMA ODEME TAKIBI ===
+  Future<void> _firmaOdendiIsaretle(String siparisId, List<dynamic> kirilim, int index, bool odendi) async {
+    final yeni = kirilim.map((f) => Map<String, dynamic>.from(f as Map)).toList();
+    yeni[index]['odendi'] = odendi;
+    yeni[index]['odemeTarihi'] = odendi ? Timestamp.now() : null;
+    final hepsiOdendi = yeni.every((f) => f['odendi'] == true);
+    await _firestore.collection('hug_market_siparisler').doc(siparisId).update({
+      'firmaKirilim': yeni,
+      'firmaOdemeDurumu': hepsiOdendi ? 'odendi' : 'bekliyor',
+      'firmaOdemeGuncellemeTarihi': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Widget _firmaOdemeTakibi(String siparisId, Map<String, dynamic> sData) {
+    final kirilim = (sData['firmaKirilim'] as List?) ?? [];
+    if (kirilim.isEmpty) return const SizedBox();
+    final teslim = (sData['teslimTarihi'] is Timestamp) ? (sData['teslimTarihi'] as Timestamp).toDate() : null;
+    final odemeGunu = teslim?.add(const Duration(days: 7));
+
+    // odenmemisler ustte
+    final sirali = List<int>.generate(kirilim.length, (i) => i)
+      ..sort((a, b) {
+        final aOdendi = (kirilim[a] as Map)['odendi'] == true;
+        final bOdendi = (kirilim[b] as Map)['odendi'] == true;
+        if (aOdendi == bOdendi) return a.compareTo(b);
+        return aOdendi ? 1 : -1;
+      });
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 16),
+        const Text("FİRMAYA ÖDEME", style: TextStyle(color: Colors.white54, fontSize: 10, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text(
+          odemeGunu != null
+              ? "Ödeme günü: ${DateFormat('dd.MM.yyyy').format(odemeGunu)} (teslim + 7 gün)"
+              : "Teslim bekleniyor, ödeme günü teslimden 7 gün sonra",
+          style: TextStyle(color: odemeGunu != null && DateTime.now().isAfter(odemeGunu) ? Colors.redAccent : Colors.white38, fontSize: 11),
+        ),
+        const SizedBox(height: 8),
+        ...sirali.map((i) {
+          final f = Map<String, dynamic>.from(kirilim[i] as Map);
+          final odendi = f['odendi'] == true;
+          final odemeTarihi = (f['odemeTarihi'] is Timestamp) ? (f['odemeTarihi'] as Timestamp).toDate() : null;
+          return Container(
+            margin: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: odendi ? Colors.green.withOpacity(0.12) : Colors.redAccent.withOpacity(0.10),
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(color: odendi ? Colors.green.withOpacity(0.5) : Colors.redAccent.withOpacity(0.5)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text((f['firma'] ?? '').toString(), style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))),
+                    Text("₺${(f['firmayaYatacak'] as num? ?? 0).toStringAsFixed(2)}",
+                        style: TextStyle(color: odendi ? Colors.greenAccent : Colors.redAccent, fontSize: 13, fontWeight: FontWeight.bold)),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text("Tutar: ₺${(f['tutar'] as num? ?? 0).toStringAsFixed(2)}  •  Komisyonumuz: ₺${(f['komisyon'] as num? ?? 0).toStringAsFixed(2)}",
+                    style: const TextStyle(color: Colors.white38, fontSize: 10)),
+                if (odendi && odemeTarihi != null)
+                  Text("Ödendi: ${DateFormat('dd.MM.yyyy HH:mm').format(odemeTarihi)}",
+                      style: const TextStyle(color: Colors.greenAccent, fontSize: 10)),
+                const SizedBox(height: 6),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: odendi ? Colors.white10 : Colors.green,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onPressed: () => _firmaOdendiIsaretle(siparisId, kirilim, i, !odendi),
+                    child: Text(odendi ? "ÖDENMEDİYE GERİ AL" : "ÖDENDİ İŞARETLE",
+                        style: TextStyle(color: odendi ? Colors.white54 : Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
+    );
+  }
+  // === YENI BITIS ===
+
+  Widget _siparisDurumKumandasi(String siparisId) {
+    return StreamBuilder<DocumentSnapshot>(
+      stream: _firestore.collection('hug_market_siparisler').doc(siparisId).snapshots(),
+      builder: (context, snap) {
+        if (!snap.hasData) return const SizedBox();
+        if (!snap.data!.exists) {
+          return const Text("Sipariş kaydı bulunamadı.", style: TextStyle(color: Colors.redAccent, fontSize: 11));
+        }
+        final sData = snap.data!.data() as Map<String, dynamic>;
+        final mevcut = (sData['durum'] ?? 'hazirlaniyor').toString();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text("SİPARİŞ DURUMU", style: TextStyle(color: Colors.white54, fontSize: 10, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: _durumlar.entries.map((e) {
+                final secili = mevcut == e.key;
+                return ChoiceChip(
+                  label: Text(e.value, style: TextStyle(color: secili ? Colors.black : Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+                  selected: secili,
+                  selectedColor: primaryOrange,
+                  backgroundColor: Colors.white10,
+                  side: BorderSide(color: secili ? primaryOrange : Colors.white24),
+                  onSelected: (_) => _siparisDurumGuncelle(siparisId, e.key),
+                );
+              }).toList(),
+            ),
+            // YENI
+            _firmaOdemeTakibi(siparisId, sData),
+          ],
+        );
+      },
+    );
+  }
+
   void _showMessageDetail(DocumentSnapshot doc) {
     final data = doc.data() as Map<String, dynamic>;
     final msg = data['msg'] ?? '';
     final time = (data['time'] is Timestamp) ? (data['time'] as Timestamp).toDate() : (data['time'] as DateTime?);
     final status = data['status'] ?? 'yeni';
+    final bool isSiparis = data['tip'] == 'siparis' || data['type'] == 'siparis';
+    final String siparisId = (data['siparisId'] ?? data['paymentId'] ?? '').toString();
 
-    // okundu yap
     if (status == 'yeni') _markAsRead(doc.id);
 
     showDialog(
@@ -72,6 +218,10 @@ class _SystemMessagesViewState extends State<SystemMessagesView> {
                   decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(6)),
                   child: Text(msg, style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.4)),
                 ),
+                if (isSiparis && siparisId.isNotEmpty) ...[
+                  const SizedBox(height: 16),
+                  _siparisDurumKumandasi(siparisId),
+                ],
                 const SizedBox(height: 12),
                 Text("ID: ${doc.id}", style: const TextStyle(color: Colors.white24, fontSize: 9)),
               ],

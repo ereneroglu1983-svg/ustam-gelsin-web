@@ -37,6 +37,9 @@ export const callback = onRequest(
       const pendingData = pendingSnap.data()!;
       const uid = pendingData.uid as string;
       const platform = (pendingData.platform as string) || platformFromQuery || "mobile";
+      const isSiparis = pendingData.tip === "siparis";
+      const yasalOnayId = (pendingData.yasalOnayId || "") as string;
+      const onayKoleksiyon = (pendingData.alici?.userCollection || "users") as string;
 
       if (!uid) {
         const failUrl = platform === "web"
@@ -68,7 +71,7 @@ export const callback = onRequest(
       iyzipay.checkoutForm.retrieve(requestData, async (err: any, result: any) => {
         console.log("IYZICO DETAIL SDK:", JSON.stringify(result));
 
-        if (err || result.status!== "success" || result.paymentStatus!== "SUCCESS") {
+        if (err || result.status !== "success" || result.paymentStatus !== "SUCCESS") {
           console.error("IYZICO BASARISIZ:", result?.errorMessage, result?.errorCode, err);
           await db.collection("pending_payments").doc(token).update({
             status: "failed",
@@ -77,6 +80,15 @@ export const callback = onRequest(
             fullResult: result,
             failedAt: admin.firestore.FieldValue.serverTimestamp(),
           });
+          // YENI: onay kaydini basarisiz diye isaretle
+          if (isSiparis && yasalOnayId) {
+            try {
+              await db.collection(onayKoleksiyon).doc(uid).collection("yasal_onaylar").doc(yasalOnayId).set({
+                durum: "odeme_basarisiz",
+                odemeBasarisizTarihi: admin.firestore.FieldValue.serverTimestamp(),
+              }, { merge: true });
+            } catch (e) { console.error("ONAY GUNCELLEME HATA:", e); }
+          }
           const failUrl = platform === "web"
             ? `https://hemenustamgelsin.com/odeme-basarisiz?reason=${result?.errorCode || "fail"}`
             : `hemenustam://payment-fail?reason=${result?.errorCode || "fail"}`;
@@ -95,39 +107,149 @@ export const callback = onRequest(
           return;
         }
 
+        if (Math.abs(paidPrice - Number(pendingData.amount || 0)) > 0.01) {
+          console.error("TUTAR UYUSMUYOR:", paidPrice, pendingData.amount);
+          await db.collection("pending_payments").doc(token).update({
+            status: "amount_mismatch", paidPrice, paymentId,
+            failedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+          const failUrl = platform === "web"
+            ? "https://hemenustamgelsin.com/odeme-basarisiz?reason=amount_mismatch"
+            : "hemenustam://payment-fail?reason=amount_mismatch";
+          res.redirect(302, failUrl);
+          return;
+        }
+
         const paymentRef = db.collection("payments").doc(paymentId);
         const walletRef = db.collection("wallets").doc(uid);
         const existing = await paymentRef.get();
 
         if (!existing.exists) {
           await db.runTransaction(async (t) => {
-            const walletDoc = await t.get(walletRef);
-            if (!walletDoc.exists) {
-              t.set(walletRef, {
-                balance: paidPrice,
+            if (isSiparis) {
+              const kirilimMap: Record<string, any> = {};
+              (pendingData.urunler || []).forEach((u: any) => {
+                const firma = (u.cozumOrtagi || "HUG Market").toString().trim() || "HUG Market";
+                const adet = Number(u.adet || 1);
+                const tutar = Number(u.fiyat || 0) * adet;
+                const komisyon = Number(u.komisyon || 0) * adet;
+                if (!kirilimMap[firma]) {
+                  kirilimMap[firma] = { firma, tutar: 0, komisyon: 0, firmayaYatacak: 0, urunler: [] };
+                }
+                kirilimMap[firma].tutar += tutar;
+                kirilimMap[firma].komisyon += komisyon;
+                kirilimMap[firma].firmayaYatacak += tutar - komisyon;
+                kirilimMap[firma].urunler.push({
+                  ad: u.ad || "Ürün",
+                  adet,
+                  fiyat: Number(u.fiyat || 0),
+                  komisyon: Number(u.komisyon || 0),
+                });
+              });
+              const firmaKirilim = Object.values(kirilimMap);
+              const toplamKomisyon = firmaKirilim.reduce((s: number, f: any) => s + f.komisyon, 0);
+              const kirilimMetni = firmaKirilim.map((f: any) =>
+                `${f.firma}: ${f.tutar} TL - Komisyonumuz: ${f.komisyon} TL - Firmaya yatacak: ${f.firmayaYatacak} TL (${f.urunler.map((u: any) => `${u.ad} x${u.adet}`).join(", ")})`
+              ).join("\n");
+              const adminMesaj = `${pendingData.alici?.adSoyad || uid} - ${paidPrice} TL\n${kirilimMetni}`;
+
+              const siparisRef = db.collection("hug_market_siparisler").doc(paymentId);
+              t.set(siparisRef, {
+                userId: uid,
+                uid,
+                tip: "siparis",
+                durum: "hazirlaniyor",
+                odemeDurumu: "odendi",
+                toplam: paidPrice,
+                amount: paidPrice,
+                urunler: pendingData.urunler || [],
+                firmaKirilim,
+                toplamKomisyon,
+                firmaOdemeDurumu: "bekliyor",
+                yasalOnayId,
+                alici: pendingData.alici || {},
+                teslimatKonumu: [pendingData.alici?.district, pendingData.alici?.city].filter(Boolean).join(" / "),
+                paymentId,
+                token,
+                conversationId: result.conversationId,
+                basketId: result.basketId,
+                platform,
+                olusturmaTarihi: admin.firestore.FieldValue.serverTimestamp(),
                 createdAt: admin.firestore.FieldValue.serverTimestamp(),
-                lastUpdated: admin.firestore.FieldValue.serverTimestamp(),
+              });
+              (pendingData.urunler || []).forEach((u: any, i: number) => {
+                t.set(siparisRef.collection("urunler").doc(`urun_${i}`), {
+                  urunId: u.id || "",
+                  urunAdi: u.ad || "Ürün",
+                  fiyat: u.fiyat || 0,
+                  komisyon: u.komisyon || 0,
+                  adet: u.adet || 1,
+                  kategori: u.kategori || "",
+                  sponsor: u.cozumOrtagi || "",
+                });
+              });
+              // YENI: onay kaydina siparis bagini vur
+              if (yasalOnayId) {
+                t.set(db.collection(onayKoleksiyon).doc(uid).collection("yasal_onaylar").doc(yasalOnayId), {
+                  durum: "odendi",
+                  siparisId: paymentId,
+                  paymentId,
+                  odemeTarihi: admin.firestore.FieldValue.serverTimestamp(),
+                }, { merge: true });
+              }
+              t.set(db.collection("admin_messages").doc(`siparis_${paymentId}`), {
+                type: "siparis",
+                tip: "siparis",
+                title: "Yeni Siparis",
+                baslik: "Yeni Siparis",
+                msg: adminMesaj,
+                message: adminMesaj,
+                uid,
+                alici: pendingData.alici || {},
+                urunler: pendingData.urunler || [],
+                firmaKirilim,
+                toplamKomisyon,
+                yasalOnayId,
+                amount: paidPrice,
+                paymentId,
+                siparisId: paymentId,
+                read: false,
+                okundu: false,
+                status: "yeni",
+                isNotificationNeeded: true,
+                time: admin.firestore.FieldValue.serverTimestamp(),
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
               });
             } else {
-              t.set(walletRef, {
-                balance: admin.firestore.FieldValue.increment(paidPrice),
-                lastUpdated: admin.firestore.FieldValue.serverTimestamp(),
-              }, { merge: true });
-            }
+              const walletDoc = await t.get(walletRef);
+              if (!walletDoc.exists) {
+                t.set(walletRef, {
+                  balance: paidPrice,
+                  createdAt: admin.firestore.FieldValue.serverTimestamp(),
+                  lastUpdated: admin.firestore.FieldValue.serverTimestamp(),
+                });
+              } else {
+                t.set(walletRef, {
+                  balance: admin.firestore.FieldValue.increment(paidPrice),
+                  lastUpdated: admin.firestore.FieldValue.serverTimestamp(),
+                }, { merge: true });
+              }
 
-            t.set(walletRef.collection("transactions").doc(paymentId), {
-              type: "topup",
-              amount: paidPrice,
-              paymentId,
-              token,
-              provider: "iyzico",
-              status: "SUCCESS",
-              platform,
-              createdAt: admin.firestore.FieldValue.serverTimestamp(),
-            });
+              t.set(walletRef.collection("transactions").doc(paymentId), {
+                type: "topup",
+                amount: paidPrice,
+                paymentId,
+                token,
+                provider: "iyzico",
+                status: "SUCCESS",
+                platform,
+                createdAt: admin.firestore.FieldValue.serverTimestamp(),
+              });
+            }
 
             t.set(paymentRef, {
               uid,
+              tip: isSiparis ? "siparis" : "bakiye",
               amount: paidPrice,
               price: result.price,
               paidPrice: result.paidPrice,
@@ -150,10 +272,9 @@ export const callback = onRequest(
           });
         }
 
-        // === HUG PRO ABONELIK AKTIVASYONU - SADECE EKLEME ===
         try {
           const paketTipi = (pendingData as any).paketTipi as string | undefined;
-          if (paketTipi) {
+          if (paketTipi && !isSiparis) {
             let ayEkle = 1;
             if (paketTipi === "MONTHLY") ayEkle = 1;
             if (paketTipi === "THREE_MONTH") ayEkle = 3;
@@ -188,7 +309,6 @@ export const callback = onRequest(
         } catch (e: any) {
           console.error("HUG PRO ABONELIK GUNCELLEME HATASI:", e?.message, e?.stack);
         }
-        // === HUG PRO BITIS ===
 
         if (platform === "web") {
           res.redirect(302, `https://hemenustamgelsin.com/odeme-basarili?amount=${paidPrice}&paymentId=${paymentId}`);

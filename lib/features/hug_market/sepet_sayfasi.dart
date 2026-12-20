@@ -1,9 +1,12 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:ustam_gelsin/core/services/auth_service.dart';
-import 'package:ustam_gelsin/features/hug_market/siparis_takip_sayfasi.dart';
+import 'package:ustam_gelsin/features/hug_market/odeme_bilgi_dogrulama.dart';
+import 'package:ustam_gelsin/features/wallet/screens/odeme_sonuc_screen.dart';
 
 class SepetSayfasi extends StatefulWidget {
   const SepetSayfasi({super.key});
@@ -12,20 +15,8 @@ class SepetSayfasi extends StatefulWidget {
 }
 
 class _SepetSayfasiState extends State<SepetSayfasi> {
-  final AuthService _authService = AuthService();
   final _firestore = FirebaseFirestore.instance;
-  bool _isUsta = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _checkRole();
-  }
-
-  Future<void> _checkRole() async {
-    String? role = await _authService.getUserRole();
-    if (mounted) setState(() => _isUsta = role == 'usta' || role == 'master');
-  }
+  bool _isProcessing = false;
 
   Future<void> _updateAdet(String docId, int newAdet) async {
     if (newAdet <= 0) {
@@ -44,6 +35,140 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
       batch.delete(doc.reference);
     }
     await batch.commit();
+  }
+
+  List<Map<String, dynamic>> _urunlerListesi(List<QueryDocumentSnapshot> docs) {
+    return docs.map((d) {
+      final data = d.data() as Map<String, dynamic>;
+      return {
+        'id': (data['urunId'] ?? d.id).toString(),
+        'ad': (data['urunAdi'] ?? 'Ürün').toString(),
+        'fiyat': (data['fiyat'] as num? ?? 0).toDouble(),
+        'adet': (data['adet'] as num? ?? 1).toInt(),
+        'kategori': (data['kategori'] ?? 'HUG Market').toString(),
+        'cozumOrtagi': (data['sponsor'] ?? data['cozumOrtagi'] ?? '').toString(),
+      };
+    }).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _odemeUrunlerListesi(List<QueryDocumentSnapshot> docs) async {
+    final liste = _urunlerListesi(docs);
+    for (final urun in liste) {
+      double komisyon = 0;
+      String ortak = (urun['cozumOrtagi'] ?? '').toString();
+      try {
+        final doc = await _firestore.collection('hug_market_urunler').doc(urun['id'].toString()).get();
+        if (doc.exists) {
+          final d = doc.data() ?? {};
+          komisyon = (d['komisyon'] as num? ?? 0).toDouble();
+          if (ortak.isEmpty) ortak = (d['cozumOrtagi'] ?? '').toString();
+        }
+      } catch (_) {}
+      urun['komisyon'] = komisyon;
+      urun['cozumOrtagi'] = ortak;
+    }
+    return liste;
+  }
+
+  // YENI: dogrulama artik onay id'si donuyor, null ise vazgecildi
+  Future<void> _dogrulaVeOde(List<QueryDocumentSnapshot> docs, double toplam) async {
+    if (_isProcessing) return;
+    final onayId = await odemeBilgiDogrulaAc(
+      context,
+      toplam: toplam,
+      urunler: _urunlerListesi(docs),
+    );
+    if (onayId == null || !mounted) return;
+    await _odemeBaslat(docs, toplam, onayId);
+  }
+
+  Future<void> _odemeBaslat(List<QueryDocumentSnapshot> docs, double toplam, String onayId) async {
+    if (_isProcessing) return;
+    setState(() => _isProcessing = true);
+    try {
+      final urunler = await _odemeUrunlerListesi(docs);
+
+      final functions = FirebaseFunctions.instanceFor(region: 'europe-west3');
+      final result = await functions.httpsCallable('checkout').call({
+        'amount': toplam,
+        'tip': 'siparis',
+        'urunler': urunler,
+        'yasalOnayId': onayId,
+        'platform': kIsWeb ? 'web' : 'mobile',
+      });
+      final data = result.data as Map;
+      final checkoutFormContent = data['checkoutFormContent'] as String?;
+      if (checkoutFormContent == null || checkoutFormContent.isEmpty) {
+        throw Exception('Ödeme formu alınamadı');
+      }
+      if (!mounted) return;
+
+      final sepetDocIds = docs.map((d) => d.id).toList();
+
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => Scaffold(
+            appBar: AppBar(backgroundColor: const Color(0xFF0F172A), title: const Text("Güvenli Ödeme", style: TextStyle(color: Colors.white))),
+            body: InAppWebView(
+              initialData: InAppWebViewInitialData(
+                baseUrl: WebUri("https://api.iyzipay.com"),
+                data: '''
+                  <html>
+                    <head><meta name="viewport" content="width=device-width, initial-scale=1.0"></head>
+                    <body style="margin:0;padding:0;background:#fff;">
+                      <div id="iyzipay-checkout-form" class="responsive"></div>
+                      $checkoutFormContent
+                    </body>
+                  </html>
+                ''',
+              ),
+              initialSettings: InAppWebViewSettings(
+                javaScriptEnabled: true,
+                domStorageEnabled: true,
+                allowUniversalAccessFromFileURLs: true,
+                javaScriptCanOpenWindowsAutomatically: true,
+              ),
+              shouldOverrideUrlLoading: (controller, navigationAction) async {
+                final url = navigationAction.request.url.toString();
+                debugPrint('[IYZICO_SIPARIS] URL: $url');
+
+                if (url.contains('odeme-basarili') || url.contains('payment-success') || url.startsWith('hemenustam://payment-success')) {
+                  final batch = _firestore.batch();
+                  for (final id in sepetDocIds) {
+                    batch.delete(_firestore.collection('hug_market_sepet').doc(id));
+                  }
+                  await batch.commit();
+                  if (context.mounted) {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => OdemeSonucScreen(isSuccess: true, message: "Siparişin alındı! ₺${toplam.toStringAsFixed(2)}", amount: toplam.toInt())),
+                          (route) => route.isFirst,
+                    );
+                  }
+                  return NavigationActionPolicy.CANCEL;
+                }
+
+                if (url.contains('odeme-basarisiz') || url.contains('payment-fail') || url.startsWith('hemenustam://payment-fail')) {
+                  if (context.mounted) {
+                    Navigator.of(context).pushAndRemoveUntil(
+                      MaterialPageRoute(builder: (_) => const OdemeSonucScreen(isSuccess: false, message: "Ödeme tamamlanamadı, sepetin duruyor")),
+                          (route) => route.isFirst,
+                    );
+                  }
+                  return NavigationActionPolicy.CANCEL;
+                }
+                return NavigationActionPolicy.ALLOW;
+              },
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e'), backgroundColor: Colors.red));
+    } finally {
+      if (mounted) setState(() => _isProcessing = false);
+    }
   }
 
   @override
@@ -111,27 +236,25 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
             );
           }
 
-          double araToplam = 0;
+          double toplam = 0;
           for (var d in snap.data!.docs) {
             final data = d.data() as Map<String, dynamic>;
-            final fiyat = (data['fiyat'] as num?)?? 0;
-            final adet = (data['adet'] as num?)?? 1;
-            araToplam += fiyat * adet;
+            final fiyat = (data['fiyat'] as num?) ?? 0;
+            final adet = (data['adet'] as num?) ?? 1;
+            toplam += fiyat * adet;
           }
-          final indirim = _isUsta? araToplam * 0.05 : 0.0;
-          final toplam = araToplam - indirim;
 
           return LayoutBuilder(builder: (context, c) {
             final isMobile = c.maxWidth < 700;
             final list = ListView.separated(
-              padding: EdgeInsets.all(isMobile? 16 : 24),
+              padding: EdgeInsets.all(isMobile ? 16 : 24),
               itemCount: snap.data!.docs.length,
               separatorBuilder: (_, __) => const SizedBox(height: 12),
               itemBuilder: (ctx, i) {
                 final doc = snap.data!.docs[i];
                 final data = doc.data() as Map<String, dynamic>;
-                final fiyat = (data['fiyat'] as num?)?? 0;
-                final adet = (data['adet'] as num?)?? 1;
+                final fiyat = (data['fiyat'] as num?) ?? 0;
+                final adet = (data['adet'] as num?) ?? 1;
                 final gorsel = data['gorsel'] as String?;
 
                 return Container(
@@ -146,16 +269,16 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
                       width: 64,
                       height: 64,
                       decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)),
-                      child: gorsel!= null
+                      child: gorsel != null
                           ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(gorsel, fit: BoxFit.cover))
                           : const Icon(Icons.inventory_2_outlined),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(data['urunAdi']?? 'Ürün', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13), maxLines: 2),
+                        Text(data['urunAdi'] ?? 'Ürün', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13), maxLines: 2),
                         const SizedBox(height: 2),
-                        Text('${data['sponsor']?? 'Sponsor Depo'} • 3 günde teslim', style: GoogleFonts.poppins(fontSize: 10, color: Colors.grey)),
+                        Text('${data['sponsor'] ?? 'Sponsor Depo'} • 3 günde teslim', style: GoogleFonts.poppins(fontSize: 10, color: Colors.grey)),
                         const SizedBox(height: 6),
                         Text('₺$fiyat', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 14, color: const Color(0xFF0F172A))),
                       ]),
@@ -178,13 +301,12 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
             );
 
             final summary = Container(
-              padding: EdgeInsets.all(isMobile? 16 : 20),
+              padding: EdgeInsets.all(isMobile ? 16 : 20),
               decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20)]),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Sipariş Özeti', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 16)),
                 const SizedBox(height: 14),
-                _priceRow('Ara Toplam', araToplam),
-                if (_isUsta) _priceRow('%5 Usta İndirimi', -indirim, isDiscount: true),
+                _priceRow('Ara Toplam', toplam),
                 const Divider(height: 20),
                 _priceRow('Toplam', toplam, isTotal: true),
                 const SizedBox(height: 8),
@@ -202,28 +324,10 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
                   width: double.infinity,
                   child: FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A), padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                    onPressed: () async {
-                      final batch = _firestore.batch();
-                      final siparisId = _firestore.collection('hug_market_siparisler').doc().id;
-                      batch.set(_firestore.collection('hug_market_siparisler').doc(siparisId), {
-                        'userId': user.uid,
-                        'toplam': toplam,
-                        'araToplam': araToplam,
-                        'indirim': indirim,
-                        'durum': 'hazirlaniyor',
-                        'olusturmaTarihi': FieldValue.serverTimestamp(),
-                        'teslimatKonumu': 'Salihli',
-                      });
-                      for (var d in snap.data!.docs) {
-                        final data = d.data() as Map<String, dynamic>;
-                        batch.set(_firestore.collection('hug_market_siparisler').doc(siparisId).collection('urunler').doc(), data);
-                        batch.delete(d.reference);
-                      }
-                      await batch.commit();
-                      if (!context.mounted) return;
-                      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const SiparisTakipSayfasi()));
-                    },
-                    child: Text('Siparişi Onayla • ₺${toplam.toStringAsFixed(2)}', style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
+                    onPressed: _isProcessing ? null : () => _dogrulaVeOde(snap.data!.docs, toplam),
+                    child: _isProcessing
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : Text('Ödemeye Geç • ₺${toplam.toStringAsFixed(2)}', style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
                   ),
                 ),
               ]),
@@ -241,8 +345,8 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(label, style: GoogleFonts.poppins(fontSize: isTotal? 14 : 12, fontWeight: isTotal? FontWeight.w800 : FontWeight.w500, color: isDiscount? const Color(0xFFDC143C) : Colors.black87)),
-        Text('${isDiscount? '-' : ''}₺${value.abs().toStringAsFixed(2)}', style: GoogleFonts.poppins(fontSize: isTotal? 16 : 12, fontWeight: isTotal? FontWeight.w800 : FontWeight.w600, color: isDiscount? const Color(0xFFDC143C) : Colors.black)),
+        Text(label, style: GoogleFonts.poppins(fontSize: isTotal ? 14 : 12, fontWeight: isTotal ? FontWeight.w800 : FontWeight.w500, color: isDiscount ? const Color(0xFFDC143C) : Colors.black87)),
+        Text('${isDiscount ? '-' : ''}₺${value.abs().toStringAsFixed(2)}', style: GoogleFonts.poppins(fontSize: isTotal ? 16 : 12, fontWeight: isTotal ? FontWeight.w800 : FontWeight.w600, color: isDiscount ? const Color(0xFFDC143C) : Colors.black)),
       ]),
     );
   }
