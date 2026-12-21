@@ -6,9 +6,10 @@ import 'package:minio/minio.dart';
 import 'package:ustam_gelsin/env.dart';
 import 'package:slugify/slugify.dart';
 
-// lib/features/admin/screens/urun_ekle_view.dart - V6 KESIF + COZUM ORTAGI + BANNER + ORTAK FIRMA BILGILERI + KOMISYON
+// lib/features/admin/screens/urun_ekle_view.dart - V7 KESIF + COZUM ORTAGI + BANNER + ORTAK FIRMA BILGILERI + KOMISYON + KATEGORI BANNERI
 // Sira: Resim -> Baslik -> Marka -> Cozum Ortagi -> Kategori -> Aciklama -> Satis Tipi -> Fiyat/Kesif -> Komisyon
-// Banner: hug_market_bannerlar/{kategoriSlug} -> imageUrl, firma, aktif
+// Cozum Ortgi Banneri: hug_market_bannerlar/{kategoriSlug} -> imageUrl, firma, aktif (ana sayfa + hug market)
+// Kategori Banneri: hug_market_kategori_bannerlar/{kategoriSlug} -> imageUrl, aktif (kategori sayfasinin en ustu)
 // Ortak: hug_market_cozum_ortaklari/{slug} -> firmaAdi, unvan, adres, vergiDairesi, vergiNo, telefon, email, iban, yetkili
 // Komisyon: urunde 'komisyon' alani, adet basina bize kalacak sabit tutar (orn: split klima 2000)
 
@@ -93,13 +94,20 @@ class _UrunEkleViewState extends State<UrunEkleView> {
   bool yukleniyor = false;
   bool aktif = true;
 
-  // BANNER
+  // BANNER (COZUM ORTAGI - ANA SAYFA + HUG MARKET)
   String bannerKategori = 'iklimlendirme';
   String bannerGosterimYeri = 'ikisi'; // ana_sayfa | hug_market | ikisi
   XFile? bannerResim;
   Uint8List? bannerBytes;
   bool bannerYukleniyor = false;
   bool bannerAktif = true;
+
+  // YENI: KATEGORI BANNERI (KATEGORI SAYFASININ EN USTU)
+  String kategoriBannerKategori = 'iklimlendirme';
+  XFile? kategoriBannerResim;
+  Uint8List? kategoriBannerBytes;
+  bool kategoriBannerYukleniyor = false;
+  bool kategoriBannerAktif = true;
 
   Minio _minioClient() {
     final endpoint = Env.r2FlutterEndpoint;
@@ -213,6 +221,43 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     final confirm = await showDialog<bool>(context: context, builder: (_) => AlertDialog(title: const Text('Silinsin mi?'), content: const Text('Bu banner silinecek, eski banner geri gelecek'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Iptal')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sil'))]));
     if (confirm != true) return;
     await FirebaseFirestore.instance.collection('hug_market_bannerlar').doc(docId).delete();
+  }
+
+  // YENI: KATEGORI BANNERI KAYDET (KATEGORI SAYFASININ EN USTU)
+  Future<void> kategoriBannerKaydet() async {
+    if (kategoriBannerResim == null || kategoriBannerBytes == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Once kategori banner resmini sec'))); return; }
+    setState(() => kategoriBannerYukleniyor = true);
+    try {
+      final minio = _minioClient();
+      final yol = 'images/kategori-bannerlar/$kategoriBannerKategori-${DateTime.now().millisecondsSinceEpoch}-${kategoriBannerResim!.name}';
+      await minio.putObject('ustam-gelsin-medya', yol, Stream.value(kategoriBannerBytes!), size: kategoriBannerBytes!.length, metadata: {'Content-Type': _contentTypeFromName(kategoriBannerResim!.name)});
+
+      await FirebaseFirestore.instance.collection('hug_market_kategori_bannerlar').doc(kategoriBannerKategori).set({
+        'kategori': kategoriBannerKategori,
+        'imagePath': yol,
+        'imageUrl': 'https://cdn.hemenustamgelsin.com/$yol',
+        'aktif': kategoriBannerAktif,
+        'tarih': FieldValue.serverTimestamp(),
+      });
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('KATEGORI BANNERI YAYINDA: ${kategoriler[kategoriBannerKategori]} OK')));
+      setState(() { kategoriBannerResim = null; kategoriBannerBytes = null; });
+    } catch (e, s) {
+      print('KATEGORI BANNER HATA: $e $s');
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e'), duration: const Duration(seconds: 5)));
+    }
+    if (mounted) setState(() => kategoriBannerYukleniyor = false);
+  }
+
+  Future<void> kategoriBannerToggle(String docId, bool current) async {
+    await FirebaseFirestore.instance.collection('hug_market_kategori_bannerlar').doc(docId).update({'aktif': !current});
+  }
+
+  Future<void> kategoriBannerSil(String docId) async {
+    final confirm = await showDialog<bool>(context: context, builder: (_) => AlertDialog(title: const Text('Silinsin mi?'), content: const Text('Bu kategori banneri silinecek'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Iptal')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sil'))]));
+    if (confirm != true) return;
+    await FirebaseFirestore.instance.collection('hug_market_kategori_bannerlar').doc(docId).delete();
   }
 
   Future<void> urunKaydet() async {
@@ -461,7 +506,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                 ),
                 const SizedBox(height: 24),
 
-                // KATEGORI BANNERI
+                // COZUM ORTAGI BANNERI (ANA SAYFA + HUG MARKET)
                 Container(
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(color: const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.orange.withOpacity(0.5))),
@@ -584,6 +629,81 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                       },
                     );
                   },
+                ),
+                const SizedBox(height: 24),
+
+                // YENI: KATEGORI BANNERI (KATEGORI SAYFASININ EN USTU)
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(color: const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.orange.withOpacity(0.5))),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text('Kategori Bannerı (Sayfanın En Üstü)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                      const SizedBox(height: 6),
+                      const Text('Seçtiğin kategorinin sayfasına girince en üstte bu görsel çıkar. Çözüm ortağı bannerından ayrıdır. Resim alana otomatik sığar, ölçü ayarlaman gerekmez.', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<String>(
+                        value: kategoriBannerKategori,
+                        dropdownColor: const Color(0xFF1A1A1A),
+                        style: const TextStyle(color: Colors.white),
+                        decoration: _dec('KATEGORİ', ''),
+                        items: kategoriler.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value, style: const TextStyle(color: Colors.white)))).toList(),
+                        onChanged: (v) => setState(() => kategoriBannerKategori = v ?? 'iklimlendirme'),
+                      ),
+                      const SizedBox(height: 12),
+                      InkWell(
+                        onTap: () async {
+                          final r = await ImagePicker().pickImage(source: ImageSource.gallery);
+                          if (r != null) {
+                            final b = await r.readAsBytes();
+                            setState(() { kategoriBannerResim = r; kategoriBannerBytes = b; });
+                          }
+                        },
+                        child: Container(
+                          height: 160,
+                          decoration: BoxDecoration(color: const Color(0xFF0F0F0F), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.withOpacity(0.6))),
+                          child: kategoriBannerBytes != null
+                              ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(kategoriBannerBytes!, fit: BoxFit.contain, width: double.infinity))
+                              : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.image_outlined, color: Colors.orange, size: 42), SizedBox(height: 8), Text('KATEGORİ BANNER RESMİ SEÇ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
+                        ),
+                      ),
+                      if (kategoriBannerResim != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(kategoriBannerResim!.name, style: const TextStyle(color: Colors.white54, fontSize: 12), overflow: TextOverflow.ellipsis)),
+                      const SizedBox(height: 8),
+                      SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Aktif (sitede görünsün)', style: TextStyle(color: Colors.white)), value: kategoriBannerAktif, activeColor: Colors.orange, onChanged: (v) => setState(() => kategoriBannerAktif = v)),
+                      const SizedBox(height: 10),
+                      kategoriBannerYukleniyor
+                          ? const Center(child: CircularProgressIndicator(color: Colors.orange))
+                          : ElevatedButton(onPressed: kategoriBannerKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: const Text('KATEGORİ BANNERINI YAYINLA', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                      const SizedBox(height: 16),
+                      StreamBuilder<QuerySnapshot>(
+                        stream: FirebaseFirestore.instance.collection('hug_market_kategori_bannerlar').snapshots(),
+                        builder: (context, snap) {
+                          if (!snap.hasData) return const SizedBox.shrink();
+                          final docs = snap.data!.docs;
+                          if (docs.isEmpty) return const Text('Henüz kategori bannerı yok', style: TextStyle(color: Colors.white54));
+                          return Column(
+                            children: docs.map((doc) {
+                              final d = doc.data() as Map<String, dynamic>;
+                              return Container(
+                                margin: const EdgeInsets.only(bottom: 8),
+                                decoration: BoxDecoration(color: const Color(0xFF0F0F0F), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
+                                child: ListTile(
+                                  leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(d['imageUrl'] ?? '', width: 80, height: 44, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54))),
+                                  title: Text(kategoriler[doc.id] ?? doc.id, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
+                                  subtitle: Text(d['aktif'] == true ? 'Aktif' : 'Kapalı', style: const TextStyle(color: Colors.white54)),
+                                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                                    IconButton(icon: Icon(d['aktif'] == true ? Icons.visibility : Icons.visibility_off, color: d['aktif'] == true ? Colors.green : Colors.grey), onPressed: () => kategoriBannerToggle(doc.id, d['aktif'] == true)),
+                                    IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => kategoriBannerSil(doc.id)),
+                                  ]),
+                                ),
+                              );
+                            }).toList(),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

@@ -95,7 +95,12 @@ void _yasalMetinGoster(BuildContext context, String baslik, String metin) {
         child: SingleChildScrollView(child: Text(metin, style: GoogleFonts.poppins(fontSize: 12, height: 1.5))),
       ),
       actions: [
-        FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Okudum')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: const Color(0xFFE67E22), foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+          onPressed: () => Navigator.pop(context),
+          child: Text('Okudum', style: GoogleFonts.poppins(fontWeight: FontWeight.w700, color: Colors.white)),
+        ),
       ],
     ),
   );
@@ -440,12 +445,24 @@ Future<String?> odemeBilgiDogrulaAc(
                     ),
                   SizedBox(
                     width: double.infinity,
+                    height: 52,
                     child: FilledButton(
-                      style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A), padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFE67E22),
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: const Color(0xFFE67E22),
+                        disabledForegroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
                       onPressed: kaydediliyor ? null : onaylaVeOde,
                       child: kaydediliyor
                           ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                          : Text('Onayla ve Öde • ₺${toplam.toStringAsFixed(2)}', style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
+                          : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                        const Icon(Icons.lock_rounded, size: 16, color: Colors.white),
+                        const SizedBox(width: 7),
+                        Text('Onayla ve Öde • ₺${toplam.toStringAsFixed(2)}',
+                            style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+                      ]),
                     ),
                   ),
                 ],

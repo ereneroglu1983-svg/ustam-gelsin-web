@@ -291,11 +291,11 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
                           onTap: () => _goKategoriSlug(slug),
                           borderRadius: BorderRadius.circular(12),
                           child: Container(
-                            decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
                             clipBehavior: Clip.antiAlias,
                             child: Image.network(
                               (d['imageUrl'] ?? '').toString(),
-                              fit: BoxFit.cover,
+                              fit: BoxFit.contain,
                               width: double.infinity,
                               height: double.infinity,
                               errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 11)))),

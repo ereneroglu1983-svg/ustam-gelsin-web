@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
@@ -7,6 +8,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:ustam_gelsin/core/theme/app_theme.dart';
 import 'package:ustam_gelsin/features/musteri/screens/musteri_auth_page.dart';
 import 'package:ustam_gelsin/features/musteri/screens/musteri_profil_sayfasi.dart';
@@ -29,6 +31,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../admin/screens/admin_dashboard.dart';
 import 'hug_proje_ilanlari.dart';
 import 'package:ustam_gelsin/features/hug_pro/pro_profil.dart';
+import 'package:ustam_gelsin/features/hug_market/kategoriler/kategori_genel.dart';
 import 'package:ustam_gelsin/features/hug_market/kategoriler/mutfak_banyo.dart';
 import 'package:ustam_gelsin/features/hug_market/kategoriler/temizlik.dart';
 import 'package:ustam_gelsin/features/hug_market/kategoriler/elektrik.dart';
@@ -127,10 +130,6 @@ class _HomeScreenState extends State<HomeScreen> {
         return;
       }
       try {
-        // 🔥 FIX - ÖNCE ADMİN Mİ DİYE BAK, SONRA PRO, SONRA DİĞERLERİ - SENİN İSTEĞİN
-        // Aynı UID hem users hem users_pro'da olabilir, PRO öncelikli!
-
-        // 1) users KOLEKSİYONU - ADMİN KONTROLÜ
         final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
         if (doc.exists) {
           final role = _normalizeRole(doc.data()?['role'] as String?);
@@ -139,15 +138,11 @@ class _HomeScreenState extends State<HomeScreen> {
             return;
           }
         }
-
-        // 2) users_pro KOLEKSİYONU - PRO KONTROLÜ - ÖNCELİKLİ! (Aynı UID hem usta hem pro olabilir)
         final proDoc = await FirebaseFirestore.instance.collection('users_pro').doc(user.uid).get();
         if (proDoc.exists && mounted) {
           setState(() { _userRole = 'pro'; _roleYukleniyor = false; });
           return;
         }
-
-        // 3) users KOLEKSİYONU - musteri/usta
         if (doc.exists && mounted) {
           setState(() {
             _userRole = _normalizeRole(doc.data()?['role'] as String?);
@@ -155,7 +150,6 @@ class _HomeScreenState extends State<HomeScreen> {
           });
           return;
         }
-
         if (mounted) setState(() { _userRole = null; _roleYukleniyor = false; });
       } catch (e) {
         if (mounted) setState(() => _roleYukleniyor = false);
@@ -240,29 +234,36 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // TEK KAPI: Kategori her yerden KategoriGenelPage ile acilir.
+  // O kategoride aktif urun varsa urun sayfasi, yoksa fallback eski reklamli sayfa.
+  // Kategori munhasir: EGELAM = iklimlendirme, DYO = boya-dekorasyon.
   void _goKategoriSlug(String slug) {
-    Widget? page;
+    Widget? fallback;
+    String baslik = '';
     switch (slug) {
-      case 'banyo-mutfak': page = const MutfakBanyoKategoriPage(); break;
-      case 'temizlik': page = const TemizlikKategoriPage(); break;
-      case 'elektrik': page = const ElektrikKategoriPage(); break;
-      case 'hirdavat': page = const HirdavatKategoriPage(); break;
-      case 'peyzaj': page = const PeyzajKategoriPage(); break;
-      case 'tesisat-su': page = const TesisatKategoriPage(); break;
-      case 'yapi-malzemeleri': page = const YapiMalzemeleriKategoriPage(); break;
-      case 'boya-dekorasyon': page = const BoyaDekorasyonKategoriPage(); break;
-      case 'cati-cephe': page = const CatiCepheKategoriPage(); break;
-      case 'havuz-spa': page = const HavuzSpaKategoriPage(); break;
-      case 'iklimlendirme': page = const IsitmaSogutmaKategoriPage(); break;
-      case 'seramik-fayans': page = const SeramikFayansKategoriPage(); break;
-      case 'yalitim-izolasyon': page = const YalitimIzolasyonKategoriPage(); break;
-      case 'yenilenebilir-enerji': page = const YenilenebilirEnerjiKategoriPage(); break;
-      case 'cam-aluminyum': page = const CamAluminyumKategoriPage(); break;
-      case 'kapi-kilit': page = const KapiKilitKategoriPage(); break;
-      case 'guvenlik-yangin-zayif-akim': page = const GuvenlikKategoriPage(); break;
-      case 'asansor-yuruyen-merdiven': page = const AsansorKategoriPage(); break;
+      case 'banyo-mutfak': baslik = 'Banyo & Mutfak'; fallback = const MutfakBanyoKategoriPage(); break;
+      case 'temizlik': baslik = 'Temizlik'; fallback = const TemizlikKategoriPage(); break;
+      case 'elektrik': baslik = 'Elektrik'; fallback = const ElektrikKategoriPage(); break;
+      case 'hirdavat': baslik = 'Hırdavat'; fallback = const HirdavatKategoriPage(); break;
+      case 'peyzaj': baslik = 'Peyzaj'; fallback = const PeyzajKategoriPage(); break;
+      case 'tesisat-su': baslik = 'Su Tesisatı'; fallback = const TesisatKategoriPage(); break;
+      case 'yapi-malzemeleri': baslik = 'Yapı Malzemeleri'; fallback = const YapiMalzemeleriKategoriPage(); break;
+      case 'boya-dekorasyon': baslik = 'Boya & Dekorasyon'; fallback = const BoyaDekorasyonKategoriPage(); break;
+      case 'cati-cephe': baslik = 'Çatı & Cephe'; fallback = const CatiCepheKategoriPage(); break;
+      case 'havuz-spa': baslik = 'Havuz & Spa'; fallback = const HavuzSpaKategoriPage(); break;
+      case 'iklimlendirme': baslik = 'Isıtma, Soğutma ve İklimlendirme'; fallback = const IsitmaSogutmaKategoriPage(); break;
+      case 'seramik-fayans': baslik = 'Seramik & Fayans'; fallback = const SeramikFayansKategoriPage(); break;
+      case 'yalitim-izolasyon': baslik = 'Yalıtım & İzolasyon'; fallback = const YalitimIzolasyonKategoriPage(); break;
+      case 'yenilenebilir-enerji': baslik = 'Yenilenebilir Enerji'; fallback = const YenilenebilirEnerjiKategoriPage(); break;
+      case 'cam-aluminyum': baslik = 'Cam & Alüminyum'; fallback = const CamAluminyumKategoriPage(); break;
+      case 'kapi-kilit': baslik = 'Kapı & Kilit'; fallback = const KapiKilitKategoriPage(); break;
+      case 'guvenlik-yangin-zayif-akim': baslik = 'Güvenlik, Yangın ve Zayıf Akım'; fallback = const GuvenlikKategoriPage(); break;
+      case 'asansor-yuruyen-merdiven': baslik = 'Asansör & Yürüyen Merdiven'; fallback = const AsansorKategoriPage(); break;
     }
-    if (page != null) Navigator.push(context, MaterialPageRoute(builder: (_) => page!));
+    if (fallback == null) return;
+    Navigator.push(context, MaterialPageRoute(
+      builder: (_) => KategoriGenelPage(slug: slug, baslik: baslik, fallback: fallback!),
+    ));
   }
 
   @override
@@ -310,7 +311,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   if (_roleYukleniyor)
                     const ListTile(leading: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)), title: Text("Yükleniyor..."))
                   else if (_currentUser!= null)...[
-                    // 🔥 ADMIN İÇİN HER İKİSİ DE - SENİN İSTEĞİN - users ve users_pro ikisi de var
                     if (_userRole == 'admin') ...[
                       ListTile(
                         leading: const Icon(Icons.person, color: Color(0xFF2DB34A)),
@@ -550,7 +550,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   Text("GÜVENLİ ÖDEME", style: GoogleFonts.poppins(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 10),
                   Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 10, children: [
-                    Image.asset('assets/visa.png', height: 30, errorBuilder: (c, e, s) => const Icon(Icons.credit_card, color: Colors.grey)),
+                    Image.asset('assets/【entity-visa¦canonical_name=Visa】.png', height: 30, errorBuilder: (c, e, s) => const Icon(Icons.credit_card, color: Colors.grey)),
                     Image.asset('assets/master.png', height: 30, errorBuilder: (c, e, s) => const Icon(Icons.credit_card, color: Colors.grey)),
                     Image.asset('assets/troy.png', height: 30, errorBuilder: (c, e, s) => const Icon(Icons.credit_card, color: Colors.grey)),
                     Image.asset('assets/iyzico.png', height: 30, errorBuilder: (c, e, s) => const Icon(Icons.payment, color: Colors.grey)),
@@ -606,6 +606,8 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // COZUM ORTAKLARIMIZ: lacivert bolum, logo assets'ten, yazi kodla,
+  // partner logosu karta olcegini kendi ayarlayip sigiyor, otomatik + manuel kayar
   Widget _buildCozumOrtaklarimiz() {
     return StreamBuilder<QuerySnapshot>(
       stream: FirebaseFirestore.instance.collection('hug_market_bannerlar').where('aktif', isEqualTo: true).snapshots(),
@@ -624,70 +626,9 @@ class _HomeScreenState extends State<HomeScreen> {
           return sa.compareTo(sb);
         });
         if (docs.isEmpty) return const SizedBox.shrink();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 20),
-            Container(
-              width: double.infinity,
-              height: 32,
-              decoration: BoxDecoration(
-                color: const Color(0xFFB91C1C),
-                borderRadius: BorderRadius.circular(8),
-                boxShadow: [BoxShadow(color: const Color(0xFFB91C1C).withOpacity(0.18), blurRadius: 6, offset: const Offset(0, 2))],
-              ),
-              child: Center(
-                child: Text(
-                  'ÇÖZÜM ORTAKLARIMIZ',
-                  style: GoogleFonts.poppins(
-                    color: const Color(0xFF0A0A0A),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.0,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, childAspectRatio: 1.7, crossAxisSpacing: 12, mainAxisSpacing: 12),
-              itemCount: docs.length,
-              itemBuilder: (_, i) {
-                final d = docs[i].data() as Map<String, dynamic>;
-                final slug = (d['kategori'] ?? docs[i].id).toString();
-                final altBaslik = (d['altBaslik'] ?? '').toString();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      height: 18,
-                      child: Center(child: Text(altBaslik, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)))),
-                    ),
-                    const SizedBox(height: 4),
-                    Expanded(
-                      child: InkWell(
-                        onTap: () => _goKategoriSlug(slug),
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
-                          clipBehavior: Clip.antiAlias,
-                          child: Image.network(
-                            (d['imageUrl'] ?? '').toString(),
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            height: double.infinity,
-                            errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 11)))),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ],
+        return _CozumOrtaklariBolumu(
+          docs: docs,
+          onTapKategori: _goKategoriSlug,
         );
       },
     );
@@ -818,6 +759,182 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildStat(IconData icon, String value, String label) {
     return Column(children: [Icon(icon, color: Colors.red, size: 30), const SizedBox(height: 8), Text(value, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)), const SizedBox(height: 3), Text(label, style: const TextStyle(fontSize: 11))]);
+  }
+}
+
+// COZUM ORTAKLARI BOLUMU: otomatik + manuel kaydirmali kartlar
+class _CozumOrtaklariBolumu extends StatefulWidget {
+  final List<QueryDocumentSnapshot> docs;
+  final void Function(String slug) onTapKategori;
+  const _CozumOrtaklariBolumu({required this.docs, required this.onTapKategori});
+  @override
+  State<_CozumOrtaklariBolumu> createState() => _CozumOrtaklariBolumuState();
+}
+
+class _CozumOrtaklariBolumuState extends State<_CozumOrtaklariBolumu> {
+  final PageController _controller = PageController(viewportFraction: 0.92);
+  Timer? _timer;
+  int _sayfa = 0;
+  bool _kullaniciTutuyor = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timerBaslat();
+  }
+
+  void _timerBaslat() {
+    _timer?.cancel();
+    if (widget.docs.length < 2) return;
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || _kullaniciTutuyor || !_controller.hasClients) return;
+      final sonraki = (_sayfa + 1) % widget.docs.length;
+      _controller.animateToPage(sonraki, duration: const Duration(milliseconds: 550), curve: Curves.easeInOut);
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _CozumOrtaklariBolumu oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.docs.length != widget.docs.length) {
+      _sayfa = 0;
+      _timerBaslat();
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Widget _kart(QueryDocumentSnapshot doc) {
+    final d = doc.data() as Map<String, dynamic>;
+    final slug = (d['kategori'] ?? doc.id).toString();
+    final firma = (d['firma'] ?? '').toString().trim();
+    final altBaslik = (d['altBaslik'] ?? '').toString().trim();
+    final imageUrl = (d['imageUrl'] ?? '').toString();
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 5),
+      child: InkWell(
+        onTap: () => widget.onTapKategori(slug),
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.22), blurRadius: 14, offset: const Offset(0, 5))],
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                  child: imageUrl.isEmpty
+                      ? Center(child: Text(firma, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))))
+                      : CachedNetworkImage(
+                    imageUrl: imageUrl,
+                    fit: BoxFit.contain,
+                    width: double.infinity,
+                    height: double.infinity,
+                    fadeInDuration: Duration.zero,
+                    placeholder: (c, url) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF0B1F4B))),
+                    errorWidget: (c, url, e) => Center(child: Text(firma, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A)))),
+                  ),
+                ),
+              ),
+              if (firma.isNotEmpty || altBaslik.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 2, 14, 12),
+                  child: Column(
+                    children: [
+                      if (firma.isNotEmpty)
+                        Text(firma, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                            style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.w800, color: const Color(0xFF0F172A))),
+                      if (altBaslik.isNotEmpty)
+                        Text(altBaslik, maxLines: 2, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center,
+                            style: GoogleFonts.poppins(fontSize: 11.5, fontWeight: FontWeight.w600, color: const Color(0xFF64748B))),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final coklu = widget.docs.length > 1;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 20),
+      padding: const EdgeInsets.fromLTRB(10, 18, 10, 16),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0B1F4B),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: const Color(0xFF0B1F4B).withOpacity(0.35), blurRadius: 18, offset: const Offset(0, 6))],
+      ),
+      child: Column(
+        children: [
+          Image.asset(
+            'assets/hug_market/hug_logo.png',
+            height: 54,
+            fit: BoxFit.contain,
+            errorBuilder: (c, e, s) => const SizedBox.shrink(),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'ÇÖZÜM ORTAKLARIMIZ',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w800, letterSpacing: 1.4),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 190,
+            child: coklu
+                ? Listener(
+              onPointerDown: (_) => _kullaniciTutuyor = true,
+              onPointerUp: (_) => _kullaniciTutuyor = false,
+              onPointerCancel: (_) => _kullaniciTutuyor = false,
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: widget.docs.length,
+                onPageChanged: (i) => setState(() => _sayfa = i),
+                itemBuilder: (_, i) => _kart(widget.docs[i]),
+              ),
+            )
+                : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: _kart(widget.docs.first),
+            ),
+          ),
+          if (coklu) ...[
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(widget.docs.length, (i) {
+                final aktif = i == _sayfa;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 250),
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  width: aktif ? 20 : 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: aktif ? const Color(0xFFE67E22) : Colors.white.withOpacity(0.35),
+                    borderRadius: BorderRadius.circular(7),
+                  ),
+                );
+              }),
+            ),
+          ],
+        ],
+      ),
+    );
   }
 }
 

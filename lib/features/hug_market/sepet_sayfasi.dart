@@ -8,6 +8,9 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:ustam_gelsin/features/hug_market/odeme_bilgi_dogrulama.dart';
 import 'package:ustam_gelsin/features/wallet/screens/odeme_sonuc_screen.dart';
 
+// Sepet: saticiya gore gruplu, premium kart, yapisik odeme cubugu.
+// Odeme akisi (dogrulama + iyzico) degistirilmedi.
+
 class SepetSayfasi extends StatefulWidget {
   const SepetSayfasi({super.key});
   @override
@@ -15,8 +18,24 @@ class SepetSayfasi extends StatefulWidget {
 }
 
 class _SepetSayfasiState extends State<SepetSayfasi> {
+  static const Color kColor = Color(0xFFE67E22);
+  static const Color kDark = Color(0xFF0F172A);
+  static const Color kRed = Color(0xFFDC143C);
+  static const Color kGrey = Color(0xFF64748B);
+  static const Color kLine = Color(0xFFE2E8F0);
+  static const Color kGreen = Color(0xFF16A34A);
   final _firestore = FirebaseFirestore.instance;
   bool _isProcessing = false;
+
+  String _fiyatFormat(num f) {
+    final s = f.toStringAsFixed(0);
+    final buf = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write('.');
+      buf.write(s[i]);
+    }
+    return '$buf,00 TL';
+  }
 
   Future<void> _updateAdet(String docId, int newAdet) async {
     if (newAdet <= 0) {
@@ -26,9 +45,38 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
     await _firestore.collection('hug_market_sepet').doc(docId).update({'adet': newAdet});
   }
 
+  Future<void> _urunSil(String docId, String ad) async {
+    final onay = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Ürün silinsin mi?', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 16)),
+        content: Text(ad, style: GoogleFonts.poppins(fontSize: 13), maxLines: 2, overflow: TextOverflow.ellipsis),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Vazgeç', style: GoogleFonts.poppins(fontWeight: FontWeight.w700, color: kGrey))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Sil', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, color: kRed))),
+        ],
+      ),
+    );
+    if (onay == true) await _firestore.collection('hug_market_sepet').doc(docId).delete();
+  }
+
   Future<void> _sepetiBosalt() async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) return;
+    final onay = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text('Sepet boşaltılsın mı?', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 16)),
+        content: Text('Sepetteki bütün ürünler silinecek.', style: GoogleFonts.poppins(fontSize: 13)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text('Vazgeç', style: GoogleFonts.poppins(fontWeight: FontWeight.w700, color: kGrey))),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text('Boşalt', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, color: kRed))),
+        ],
+      ),
+    );
+    if (onay != true) return;
     final batch = _firestore.batch();
     final snap = await _firestore.collection('hug_market_sepet').where('userId', isEqualTo: user.uid).get();
     for (var doc in snap.docs) {
@@ -171,183 +219,318 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      return Scaffold(
-        appBar: AppBar(title: Text('Sepetim', style: GoogleFonts.poppins(fontWeight: FontWeight.w700))),
-        body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.shopping_basket_outlined, size: 64, color: Colors.grey),
-            const SizedBox(height: 12),
-            Text('Sepeti görmek için giriş yap', style: GoogleFonts.poppins()),
-            const SizedBox(height: 12),
-            FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFDC143C)),
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Geri Dön'),
-            ),
-          ]),
-        ),
-      );
-    }
-
-    return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        leading: IconButton(icon: const Icon(Icons.arrow_back, color: Colors.black), onPressed: () => Navigator.pop(context)),
-        title: Row(children: [
-          Image.asset('assets/hug_market/hug_logo.png', height: 32),
-          const SizedBox(width: 8),
-          Text('Sepetim', style: GoogleFonts.poppins(color: Colors.black, fontWeight: FontWeight.w800, fontSize: 18)),
-        ]),
-        actions: [
-          TextButton.icon(
-            onPressed: () => _sepetiBosalt(),
-            icon: const Icon(Icons.delete_outline, size: 18),
-            label: Text('Boşalt', style: GoogleFonts.poppins(fontSize: 12)),
-          ),
-        ],
-      ),
-      body: StreamBuilder<QuerySnapshot>(
-        stream: _firestore.collection('hug_market_sepet').where('userId', isEqualTo: user.uid).snapshots(),
-        builder: (context, snap) {
-          if (snap.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (!snap.hasData || snap.data!.docs.isEmpty) {
-            return Center(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Image.asset('assets/hug_market/hugmarket.png', height: 120),
-                const SizedBox(height: 16),
-                Text('Sepetin boş', style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                Text('Malzeme ekle, 3 iş gününde şantiyene gelsin', style: GoogleFonts.poppins(fontSize: 12, color: Colors.grey)),
-                const SizedBox(height: 16),
-                FilledButton(
-                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A)),
-                  onPressed: () => Navigator.pop(context),
-                  child: Text('Alışverişe Devam Et', style: GoogleFonts.poppins()),
-                ),
-              ]),
-            );
-          }
-
-          double toplam = 0;
-          for (var d in snap.data!.docs) {
-            final data = d.data() as Map<String, dynamic>;
-            final fiyat = (data['fiyat'] as num?) ?? 0;
-            final adet = (data['adet'] as num?) ?? 1;
-            toplam += fiyat * adet;
-          }
-
-          return LayoutBuilder(builder: (context, c) {
-            final isMobile = c.maxWidth < 700;
-            final list = ListView.separated(
-              padding: EdgeInsets.all(isMobile ? 16 : 24),
-              itemCount: snap.data!.docs.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 12),
-              itemBuilder: (ctx, i) {
-                final doc = snap.data!.docs[i];
-                final data = doc.data() as Map<String, dynamic>;
-                final fiyat = (data['fiyat'] as num?) ?? 0;
-                final adet = (data['adet'] as num?) ?? 1;
-                final gorsel = data['gorsel'] as String?;
-
-                return Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Row(children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(10)),
-                      child: gorsel != null
-                          ? ClipRRect(borderRadius: BorderRadius.circular(10), child: Image.network(gorsel, fit: BoxFit.cover))
-                          : const Icon(Icons.inventory_2_outlined),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(data['urunAdi'] ?? 'Ürün', style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13), maxLines: 2),
-                        const SizedBox(height: 2),
-                        Text('${data['sponsor'] ?? 'Sponsor Depo'} • 3 günde teslim', style: GoogleFonts.poppins(fontSize: 10, color: Colors.grey)),
-                        const SizedBox(height: 6),
-                        Text('₺$fiyat', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 14, color: const Color(0xFF0F172A))),
-                      ]),
-                    ),
-                    Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF8FAFC),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFE2E8F0)),
-                      ),
-                      child: Row(children: [
-                        IconButton(icon: const Icon(Icons.remove, size: 16), onPressed: () => _updateAdet(doc.id, (adet - 1).toInt())),
-                        Text('$adet', style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
-                        IconButton(icon: const Icon(Icons.add, size: 16), onPressed: () => _updateAdet(doc.id, (adet + 1).toInt())),
-                      ]),
-                    ),
-                  ]),
-                );
-              },
-            );
-
-            final summary = Container(
-              padding: EdgeInsets.all(isMobile ? 16 : 20),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20)]),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Sipariş Özeti', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 16)),
-                const SizedBox(height: 14),
-                _priceRow('Ara Toplam', toplam),
-                const Divider(height: 20),
-                _priceRow('Toplam', toplam, isTotal: true),
-                const SizedBox(height: 8),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: const Color(0xFFDC143C).withOpacity(0.08), borderRadius: BorderRadius.circular(10)),
-                  child: Row(children: [
-                    const Icon(Icons.local_shipping_outlined, size: 16, color: Color(0xFFDC143C)),
-                    const SizedBox(width: 6),
-                    Expanded(child: Text('Sponsor depodan direkt • 973 ilçeye • 3 iş günü şantiyeye teslim', style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w600, color: const Color(0xFFDC143C)))),
-                  ]),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0F172A), padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                    onPressed: _isProcessing ? null : () => _dogrulaVeOde(snap.data!.docs, toplam),
-                    child: _isProcessing
-                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : Text('Ödemeye Geç • ₺${toplam.toStringAsFixed(2)}', style: GoogleFonts.poppins(fontWeight: FontWeight.w700)),
-                  ),
-                ),
-              ]),
-            );
-
-            if (isMobile) return Column(children: [Expanded(child: list), summary]);
-            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: 3, child: list), Expanded(flex: 2, child: Padding(padding: const EdgeInsets.fromLTRB(0, 24, 24, 24), child: summary))]);
-          });
-        },
-      ),
+  Widget _adetHapi(String docId, int adet, String ad) {
+    Widget tus(IconData ikon, VoidCallback onTap, {Color renk = kDark}) => InkWell(
+      onTap: onTap, borderRadius: BorderRadius.circular(20),
+      child: SizedBox(width: 34, height: 34, child: Icon(ikon, size: 17, color: renk)),
+    );
+    return Container(
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: kLine)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        adet <= 1
+            ? tus(Icons.delete_outline_rounded, () => _urunSil(docId, ad), renk: kRed)
+            : tus(Icons.remove_rounded, () => _updateAdet(docId, adet - 1)),
+        SizedBox(width: 28, child: Text('$adet', textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 14, color: kDark))),
+        tus(Icons.add_rounded, () => _updateAdet(docId, adet + 1)),
+      ]),
     );
   }
 
-  Widget _priceRow(String label, double value, {bool isTotal = false, bool isDiscount = false}) {
+  Widget _urunSatiri(QueryDocumentSnapshot doc) {
+    final data = doc.data() as Map<String, dynamic>;
+    final fiyat = (data['fiyat'] as num?) ?? 0;
+    final adet = ((data['adet'] as num?) ?? 1).toInt();
+    final gorsel = (data['gorsel'] ?? '').toString();
+    final ad = (data['urunAdi'] ?? 'Ürün').toString();
+    final marka = (data['marka'] ?? '').toString().trim();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 92, height: 92, padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: kLine)),
+          child: gorsel.isNotEmpty
+              ? Image.network(gorsel, fit: BoxFit.contain,
+              errorBuilder: (c, e, s) => const Icon(Icons.image_not_supported_outlined, color: kColor, size: 28))
+              : const Icon(Icons.inventory_2_outlined, color: kColor, size: 28),
+        ),
+        const SizedBox(width: 12),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          RichText(maxLines: 2, overflow: TextOverflow.ellipsis, text: TextSpan(children: [
+            if (marka.isNotEmpty) TextSpan(text: '$marka  ', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w800, color: kDark, height: 1.3)),
+            TextSpan(text: ad, style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w500, color: const Color(0xFF334155), height: 1.3)),
+          ])),
+          const SizedBox(height: 6),
+          Row(children: [
+            const Icon(Icons.local_shipping_outlined, size: 14, color: kGreen),
+            const SizedBox(width: 4),
+            Expanded(child: Text('3 iş gününde şantiyene teslim', maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w600, color: kGreen))),
+          ]),
+          const SizedBox(height: 4),
+          Text('Birim fiyat: ${_fiyatFormat(fiyat)}', style: GoogleFonts.poppins(fontSize: 11, color: kGrey, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 10),
+          Row(children: [
+            _adetHapi(doc.id, adet, ad),
+            const Spacer(),
+            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Text(_fiyatFormat(fiyat * adet), style: GoogleFonts.poppins(fontSize: 16, fontWeight: FontWeight.w800, color: kDark, height: 1.1)),
+              Text('KDV dahildir', style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w600, color: kGrey)),
+            ]),
+          ]),
+        ])),
+      ]),
+    );
+  }
+
+  // Saticiya gore gruplu liste (pazaryeri standardi)
+  Widget _grupluListe(List<QueryDocumentSnapshot> docs, bool isMobile) {
+    final gruplar = <String, List<QueryDocumentSnapshot>>{};
+    for (final d in docs) {
+      final data = d.data() as Map<String, dynamic>;
+      final satici = (data['cozumOrtagi'] ?? data['sponsor'] ?? '').toString().trim();
+      gruplar.putIfAbsent(satici.isEmpty ? 'HUG Market' : satici, () => []).add(d);
+    }
+    return ListView(
+      padding: EdgeInsets.fromLTRB(isMobile ? 12 : 24, 14, isMobile ? 12 : 24, 20),
+      children: [
+        for (final grup in gruplar.entries) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine),
+                boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 14, offset: const Offset(0, 4))]),
+            clipBehavior: Clip.antiAlias,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Container(
+                padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+                decoration: const BoxDecoration(color: Color(0xFFF8FAFC), border: Border(bottom: BorderSide(color: kLine))),
+                child: Row(children: [
+                  const Icon(Icons.verified_rounded, size: 16, color: Color(0xFF0B3D91)),
+                  const SizedBox(width: 6),
+                  Expanded(child: RichText(maxLines: 1, overflow: TextOverflow.ellipsis, text: TextSpan(children: [
+                    TextSpan(text: 'Satıcı: ', style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w500, color: kGrey)),
+                    TextSpan(text: grup.key, style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w800, color: const Color(0xFF0B3D91))),
+                  ]))),
+                  Text('${grup.value.length} ürün', style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w700, color: kGrey)),
+                ]),
+              ),
+              for (int i = 0; i < grup.value.length; i++) ...[
+                _urunSatiri(grup.value[i]),
+                if (i < grup.value.length - 1) const Divider(height: 1, indent: 14, endIndent: 14, color: kLine),
+              ],
+            ]),
+          ),
+        ],
+        InkWell(
+          onTap: () => Navigator.pop(context),
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Icon(Icons.arrow_back_rounded, size: 16, color: kColor),
+              const SizedBox(width: 6),
+              Text('Alışverişe Devam Et', style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w700, color: kColor)),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _ozetSatiri(String etiket, String deger, {bool toplamMi = false, Color? degerRenk}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Text(label, style: GoogleFonts.poppins(fontSize: isTotal ? 14 : 12, fontWeight: isTotal ? FontWeight.w800 : FontWeight.w500, color: isDiscount ? const Color(0xFFDC143C) : Colors.black87)),
-        Text('${isDiscount ? '-' : ''}₺${value.abs().toStringAsFixed(2)}', style: GoogleFonts.poppins(fontSize: isTotal ? 16 : 12, fontWeight: isTotal ? FontWeight.w800 : FontWeight.w600, color: isDiscount ? const Color(0xFFDC143C) : Colors.black)),
+        Text(etiket, style: GoogleFonts.poppins(fontSize: toplamMi ? 14 : 12.5,
+            fontWeight: toplamMi ? FontWeight.w800 : FontWeight.w500, color: toplamMi ? kDark : kGrey)),
+        Text(deger, style: GoogleFonts.poppins(fontSize: toplamMi ? 17 : 12.5,
+            fontWeight: FontWeight.w800, color: degerRenk ?? kDark)),
       ]),
+    );
+  }
+
+  Widget _odemeButonu(List<QueryDocumentSnapshot> docs, double toplam, {double yukseklik = 52}) {
+    return SizedBox(height: yukseklik, child: ElevatedButton(
+      onPressed: _isProcessing ? null : () => _dogrulaVeOde(docs, toplam),
+      style: ElevatedButton.styleFrom(backgroundColor: kColor, elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+      child: _isProcessing
+          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          : Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.lock_rounded, size: 16, color: Colors.white),
+        const SizedBox(width: 7),
+        Text('Ödemeye Geç', style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+      ]),
+    ));
+  }
+
+  // Guven yazisi + 5 odeme logosu (iyzico, master, visa, troy, 3d secure)
+  Widget _guvenSatiri() {
+    Widget logo(String yol) => Container(
+      width: 52, height: 28,
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(6), border: Border.all(color: kLine)),
+      child: Image.asset(yol, fit: BoxFit.contain,
+          errorBuilder: (c, e, s) => const SizedBox.shrink()),
+    );
+    return Column(mainAxisSize: MainAxisSize.min, children: [
+      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.shield_outlined, size: 14, color: kGreen),
+        const SizedBox(width: 5),
+        Flexible(child: Text('iyzico ile güvenli ödeme', style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w600, color: kGrey))),
+      ]),
+      const SizedBox(height: 8),
+      Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
+        logo('assets/iyzico.png'),
+        logo('assets/master.png'),
+        logo('assets/visa.png'),
+        logo('assets/troy.png'),
+        logo('assets/3D_secure.png'),
+      ]),
+    ]);
+  }
+
+  Widget _ozetKarti(List<QueryDocumentSnapshot> docs, double toplam, int urunAdedi) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 14, offset: const Offset(0, 4))]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text('Sipariş Özeti', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 16, color: kDark)),
+        const SizedBox(height: 10),
+        _ozetSatiri('Ara Toplam ($urunAdedi ürün)', _fiyatFormat(toplam)),
+        _ozetSatiri('Teslimat', '3 iş günü', degerRenk: kGreen),
+        const Divider(height: 22, color: kLine),
+        _ozetSatiri('Toplam', _fiyatFormat(toplam), toplamMi: true),
+        Text('KDV dahildir', textAlign: TextAlign.right,
+            style: GoogleFonts.poppins(fontSize: 10.5, fontWeight: FontWeight.w600, color: kGrey)),
+        const SizedBox(height: 14),
+        _odemeButonu(docs, toplam),
+        const SizedBox(height: 10),
+        _guvenSatiri(),
+      ]),
+    );
+  }
+
+  // Mobilde altta yapisik cubuk: toplam solda, buton sagda
+  Widget _altCubuk(List<QueryDocumentSnapshot> docs, double toplam, int urunAdedi) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+      decoration: BoxDecoration(color: Colors.white, border: const Border(top: BorderSide(color: kLine)),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 16, offset: const Offset(0, -4))]),
+      child: SafeArea(top: false, child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            Text('Toplam ($urunAdedi ürün)', style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w600, color: kGrey)),
+            Text(_fiyatFormat(toplam), style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w800, color: kDark, height: 1.15)),
+            Text('KDV dahildir', style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w600, color: kGrey)),
+          ])),
+          const SizedBox(width: 14),
+          Expanded(child: _odemeButonu(docs, toplam)),
+        ]),
+        const SizedBox(height: 8),
+        _guvenSatiri(),
+      ])),
+    );
+  }
+
+  Widget _bosEkran({required String baslik, required String alt, required String buton}) {
+    return Center(child: Padding(
+      padding: const EdgeInsets.all(28),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 110, height: 110,
+            decoration: const BoxDecoration(color: Color(0xFFFFF5D6), shape: BoxShape.circle),
+            child: const Icon(Icons.shopping_cart_outlined, size: 52, color: kColor)),
+        const SizedBox(height: 20),
+        Text(baslik, style: GoogleFonts.poppins(fontSize: 19, fontWeight: FontWeight.w800, color: kDark)),
+        const SizedBox(height: 6),
+        Text(alt, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: 12.5, color: kGrey, height: 1.5)),
+        const SizedBox(height: 20),
+        SizedBox(height: 48, child: ElevatedButton(
+          onPressed: () => Navigator.pop(context),
+          style: ElevatedButton.styleFrom(backgroundColor: kDark, elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 28),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+          child: Text(buton, style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
+        )),
+      ]),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        backgroundColor: Colors.white, elevation: 0, centerTitle: false,
+        leading: Padding(padding: const EdgeInsets.only(left: 10), child: Center(child: InkWell(
+            onTap: () => Navigator.pop(context), borderRadius: BorderRadius.circular(12),
+            child: Container(width: 42, height: 42,
+                decoration: BoxDecoration(color: const Color(0xFFFFF5D6), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE8DCC0))),
+                child: const Icon(Icons.arrow_back_ios_new_rounded, size: 17, color: kDark))))),
+        title: user == null
+            ? Text('Sepetim', style: GoogleFonts.poppins(color: kDark, fontWeight: FontWeight.w800, fontSize: 18))
+            : StreamBuilder<QuerySnapshot>(
+          stream: _firestore.collection('hug_market_sepet').where('userId', isEqualTo: user.uid).snapshots(),
+          builder: (c, s) {
+            final n = s.hasData ? s.data!.docs.length : 0;
+            return RichText(text: TextSpan(children: [
+              TextSpan(text: 'Sepetim ', style: GoogleFonts.poppins(color: kDark, fontWeight: FontWeight.w800, fontSize: 18)),
+              if (n > 0) TextSpan(text: '($n ürün)', style: GoogleFonts.poppins(color: kGrey, fontWeight: FontWeight.w600, fontSize: 13)),
+            ]));
+          },
+        ),
+        actions: [
+          if (user != null)
+            TextButton.icon(
+              onPressed: _sepetiBosalt,
+              icon: const Icon(Icons.delete_outline_rounded, size: 17, color: kRed),
+              label: Text('Boşalt', style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w700, color: kRed)),
+            ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: user == null
+          ? _bosEkran(baslik: 'Sepeti görmek için giriş yap', alt: 'Giriş yaptıktan sonra sepetindeki ürünleri burada göreceksin.', buton: 'Geri Dön')
+          : StreamBuilder<QuerySnapshot>(
+        stream: _firestore.collection('hug_market_sepet').where('userId', isEqualTo: user.uid).snapshots(),
+        builder: (context, snap) {
+          if (snap.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator(color: kColor));
+          }
+          if (!snap.hasData || snap.data!.docs.isEmpty) {
+            return _bosEkran(baslik: 'Sepetin boş', alt: 'Malzeme ekle, 3 iş gününde şantiyene gelsin.', buton: 'Alışverişe Devam Et');
+          }
+          final docs = snap.data!.docs;
+          double toplam = 0;
+          int urunAdedi = 0;
+          for (var d in docs) {
+            final data = d.data() as Map<String, dynamic>;
+            final fiyat = (data['fiyat'] as num?) ?? 0;
+            final adet = ((data['adet'] as num?) ?? 1).toInt();
+            toplam += fiyat * adet;
+            urunAdedi += adet;
+          }
+          return LayoutBuilder(builder: (context, c) {
+            final isMobile = c.maxWidth < 700;
+            if (isMobile) {
+              return Column(children: [
+                Expanded(child: _grupluListe(docs, true)),
+                _altCubuk(docs, toplam, urunAdedi),
+              ]);
+            }
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(flex: 3, child: _grupluListe(docs, false)),
+              Expanded(flex: 2, child: Padding(
+                padding: const EdgeInsets.fromLTRB(0, 14, 24, 24),
+                child: _ozetKarti(docs, toplam, urunAdedi),
+              )),
+            ]);
+          });
+        },
+      ),
     );
   }
 }

@@ -358,7 +358,7 @@ class _HugMarketHomepageState extends State<HugMarketHomepage> {
       return InkWell(onTap: _goSepet, borderRadius: BorderRadius.circular(8), child: Container(padding: EdgeInsets.symmetric(vertical: vPad), decoration: BoxDecoration(color: const Color(0xFF0F172A), borderRadius: BorderRadius.circular(8)), child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.shopping_cart_rounded, size: isDesktop? 16 : 18, color: Colors.white), const SizedBox(width: 6), Text('Sepet', style: GoogleFonts.poppins(fontSize: fSize, fontWeight: FontWeight.w700, color: Colors.white))])));
     }
     return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('sepet').where('userId', isEqualTo: uid).snapshots(),
+      stream: FirebaseFirestore.instance.collection('hug_market_sepet').where('userId', isEqualTo: uid).snapshots(),
       builder: (context, snap) {
         int count = 0;
         if (snap.hasData) count = snap.data!.docs.length;
@@ -480,9 +480,10 @@ class _HugMarketHomepageState extends State<HugMarketHomepage> {
                         child: InkWell(
                           onTap: () => context.push('/hug-market/kategori/$slug'),
                           borderRadius: BorderRadius.circular(12),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: Image.network((d['imageUrl'] ?? '').toString(), fit: BoxFit.cover, width: double.infinity, height: double.infinity, alignment: Alignment.center, errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 11))))),
+                          child: Container(
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
+                            clipBehavior: Clip.antiAlias,
+                            child: Image.network((d['imageUrl'] ?? '').toString(), fit: BoxFit.contain, width: double.infinity, height: double.infinity, alignment: Alignment.center, errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 11))))),
                           ),
                         ),
                       ),
@@ -503,9 +504,13 @@ class _HugMarketHomepageState extends State<HugMarketHomepage> {
       child: InkWell(
         onTap: _goCozumOrtagi,
         borderRadius: BorderRadius.circular(16),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Image.asset('assets/hug_market/cozum_ortagi.png', width: double.infinity, fit: BoxFit.fitWidth, errorBuilder: (c, e, s) => Container(height: 110, decoration: BoxDecoration(color: const Color(0xFFFFF5D6), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE8DCC0))), child: Center(child: Text('assets/hug_market/cozum_ortagi.png bulunamadı', style: GoogleFonts.poppins(fontSize: 12, color: Colors.black54))))),
+        child: Container(
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
+          clipBehavior: Clip.antiAlias,
+          child: AspectRatio(
+            aspectRatio: 16 / 5,
+            child: Image.asset('assets/hug_market/cozum_ortagi.png', width: double.infinity, fit: BoxFit.contain, errorBuilder: (c, e, s) => Container(height: 110, decoration: BoxDecoration(color: const Color(0xFFFFF5D6), borderRadius: BorderRadius.circular(16), border: Border.all(color: const Color(0xFFE8DCC0))), child: Center(child: Text('assets/hug_market/cozum_ortagi.png bulunamadı', style: GoogleFonts.poppins(fontSize: 12, color: Colors.black54))))),
+          ),
         ),
       ),
     );

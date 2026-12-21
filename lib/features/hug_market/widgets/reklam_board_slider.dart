@@ -2,7 +2,22 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:ustam_gelsin/features/hug_market/theme/hug_market_theme.dart';
+
+// Resimler CachedNetworkImage: bir kere iner, cache'te kalir.
+// Sure admindeki 'sure' alanindan okunur (yoksa 5sn).
+// Liste canli dinlenir: yeni reklam sayfa acikken de duser.
+// Dizilim: bir normal reklam, bir cozum ortagi afisi art arda.
+// Cozum ortagi tekse her reklamdan sonra tekrar eder,
+// coksa sirayla doner. Ortak yoksa sadece reklamlar, reklam yoksa sadece ortaklar.
+
+class _Reklam {
+  final String url;
+  final int sure;
+  final bool cozumOrtagi;
+  const _Reklam(this.url, this.sure, this.cozumOrtagi);
+}
 
 class ReklamBoardSlider extends StatefulWidget {
   const ReklamBoardSlider({super.key});
@@ -13,10 +28,11 @@ class ReklamBoardSlider extends StatefulWidget {
 
 class _ReklamBoardSliderState extends State<ReklamBoardSlider>
     with SingleTickerProviderStateMixin {
-  List<String> _urls = [];
+  List<_Reklam> _reklamlar = [];
   int _currentIndex = 0;
   Timer? _timer;
   bool _yukleniyor = true;
+  StreamSubscription<QuerySnapshot>? _abonelik;
 
   late AnimationController _fadeController;
 
@@ -47,13 +63,14 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
       value: 1.0, // başlangıçta tamamen görünür
     );
 
-    _verileriGetir();
+    _verileriDinle();
   }
 
-  Future<void> _verileriGetir() async {
-    try {
-      final snap = await FirebaseFirestore.instance.collection('reklam_board').get();
-
+  void _verileriDinle() {
+    _abonelik = FirebaseFirestore.instance
+        .collection('reklam_board')
+        .snapshots()
+        .listen((snap) {
       var filtered = snap.docs.where((d) {
         final data = d.data() as Map<String, dynamic>;
         final aktif = (data['aktif'] == true) || (data['isActive'] == true);
@@ -68,7 +85,7 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
         return sa.compareTo(sb);
       });
 
-      final urls = filtered.map((d) {
+      final tumu = filtered.map((d) {
         final data = d.data() as Map<String, dynamic>;
         String img = (data['imageUrl'] ?? '').toString().trim();
         if (img.isNotEmpty) {
@@ -76,32 +93,50 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
         } else {
           img = _fixR2Url((data['imagePath'] ?? '').toString());
         }
-        return img;
-      }).where((u) => u.isNotEmpty).toList();
+        final sure = (data['sure'] as num?)?.toInt() ?? 5;
+        return _Reklam(img, sure < 1 ? 5 : sure, data['cozumOrtagi'] == true);
+      }).where((r) => r.url.isNotEmpty).toList();
 
+      // Bir reklam bir cozum ortagi dizilimi:
+      // her normal reklamdan sonra bir ortak gelir, ortaklar bitince
+      // bastan doner (tek ortaksa hep o tekrar eder).
+      final normal = tumu.where((r) => !r.cozumOrtagi).toList();
+      final ortak = tumu.where((r) => r.cozumOrtagi).toList();
+      final reklamlar = <_Reklam>[];
+      if (normal.isEmpty) {
+        reklamlar.addAll(ortak);
+      } else if (ortak.isEmpty) {
+        reklamlar.addAll(normal);
+      } else {
+        for (int i = 0; i < normal.length; i++) {
+          reklamlar.add(normal[i]);
+          reklamlar.add(ortak[i % ortak.length]);
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _reklamlar = reklamlar;
+        _yukleniyor = false;
+        if (_currentIndex >= _reklamlar.length) _currentIndex = 0;
+      });
+      _sonrakiGecisiPlanla();
+    }, onError: (_) {
       if (mounted) {
         setState(() {
-          _urls = urls;
           _yukleniyor = false;
-        });
-        if (_urls.isNotEmpty) _baslatSlider();
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _yukleniyor = false;
-          _urls = [];
+          _reklamlar = [];
         });
       }
-    }
+    });
   }
 
-  void _baslatSlider() {
+  void _sonrakiGecisiPlanla() {
     _timer?.cancel();
-    if (_urls.length <= 1) return;
-
-    _timer = Timer.periodic(const Duration(seconds: 10), (timer) {
-      if (!mounted || _urls.isEmpty) return;
+    if (_reklamlar.length <= 1) return;
+    final sure = _reklamlar[_currentIndex].sure;
+    _timer = Timer(Duration(seconds: sure), () {
+      if (!mounted || _reklamlar.isEmpty) return;
       _gecisYap();
     });
   }
@@ -110,20 +145,23 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
     // 1. Yavaşça söndür (1 → 0)
     await _fadeController.animateTo(0.0, curve: Curves.easeInOut);
 
-    if (!mounted) return;
+    if (!mounted || _reklamlar.isEmpty) return;
 
     // 2. Index değiştir
     setState(() {
-      _currentIndex = (_currentIndex + 1) % _urls.length;
+      _currentIndex = (_currentIndex + 1) % _reklamlar.length;
     });
 
     // 3. Yavaşça göster (0 → 1)
     await _fadeController.animateTo(1.0, curve: Curves.easeInOut);
+
+    _sonrakiGecisiPlanla();
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _abonelik?.cancel();
     _fadeController.dispose();
     super.dispose();
   }
@@ -131,10 +169,11 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
   @override
   Widget build(BuildContext context) {
     if (_yukleniyor) return _skeleton();
-    if (_urls.isEmpty) return _fallback();
+    if (_reklamlar.isEmpty) return _fallback();
 
     final w = MediaQuery.of(context).size.width;
     final h = w < 600 ? 260.0 : w < 1100 ? 320.0 : 380.0;
+    final url = _reklamlar[_currentIndex].url;
 
     return Container(
       width: double.infinity,
@@ -162,12 +201,14 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
                 // Blur arka plan
                 ImageFiltered(
                   imageFilter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                  child: Image.network(
-                    _urls[_currentIndex],
+                  child: CachedNetworkImage(
+                    imageUrl: url,
                     fit: BoxFit.cover,
                     width: double.infinity,
                     height: double.infinity,
-                    errorBuilder: (c, e, s) =>
+                    fadeInDuration: Duration.zero,
+                    placeholder: (c, u) => Container(color: Colors.grey.shade100),
+                    errorWidget: (c, u, e) =>
                         Container(color: Colors.grey.shade100),
                   ),
                 ),
@@ -175,10 +216,12 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
                 Container(color: Colors.black.withOpacity(0.2)),
                 // Ortadaki net ana görsel
                 Center(
-                  child: Image.network(
-                    _urls[_currentIndex],
+                  child: CachedNetworkImage(
+                    imageUrl: url,
                     fit: BoxFit.contain,
-                    errorBuilder: (c, e, s) =>
+                    fadeInDuration: Duration.zero,
+                    placeholder: (c, u) => const SizedBox.shrink(),
+                    errorWidget: (c, u, e) =>
                     const Icon(Icons.broken_image, color: Colors.white),
                   ),
                 ),
@@ -187,7 +230,7 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
           ),
 
           // Indicator noktaları
-          if (_urls.length > 1)
+          if (_reklamlar.length > 1)
             Positioned(
               bottom: 10,
               left: 0,
@@ -195,7 +238,7 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: List.generate(
-                  _urls.length,
+                  _reklamlar.length,
                       (i) => AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
                     margin: const EdgeInsets.symmetric(horizontal: 3),

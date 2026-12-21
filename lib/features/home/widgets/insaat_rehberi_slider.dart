@@ -53,6 +53,8 @@ class _InsaatRehberiSliderState extends State<InsaatRehberiSlider> {
       }
       rehberDocs.sort(tarihSirala);
       ustaDocs.sort(tarihSirala);
+      // SON GELEN 5 USTA - gerisi boardda gosterilmez
+      ustaDocs = ustaDocs.take(5).toList();
       final rehberler = rehberDocs.map((d) => {'tip': 'rehber', 'doc': d}).toList();
       final ustalar = ustaDocs.map((d) => {'tip': 'usta', 'doc': d}).toList();
       List<Map<String, dynamic>> karisik = [];
