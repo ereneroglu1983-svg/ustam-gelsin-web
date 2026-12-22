@@ -6,7 +6,7 @@ import 'package:minio/minio.dart';
 import 'package:ustam_gelsin/env.dart';
 import 'package:slugify/slugify.dart';
 
-// lib/features/admin/screens/urun_ekle_view.dart - V10 KURUMSAL ALT KATEGORI + KURUMSAL KESIF TIPI
+// lib/features/admin/screens/urun_ekle_view.dart - V11 KATEGORIYE GORE ALT KATEGORI
 // Sira: Resim -> Baslik -> Marka -> Cozum Ortagi -> Kategori -> Aciklama -> Satis Tipi -> Fiyat/Kesif -> Komisyon
 // Cozum Ortgi Banneri: hug_market_bannerlar/{kategoriSlug} -> imageUrl, firma, aktif (ana sayfa + hug market)
 // Kategori Banneri: hug_market_kategori_bannerlar/{kategoriSlug} -> imageUrl, aktif (kategori sayfasinin en ustu)
@@ -14,6 +14,7 @@ import 'package:slugify/slugify.dart';
 // Komisyon: urunde 'komisyon' alani, adet basina bize kalacak sabit tutar (orn: split klima 2000)
 // DUZENLEME: Listeden kaleme bas -> form dolu gelir -> ayni kayit guncellenir, resim degismezse eski resim kalir
 // KURUMSAL: Iklimlendirme alt kategorisi 'Kurumsal' + kesif tipi 'kurumsal' (urun gibi yuklenir)
+// ALT KATEGORI: Kategori degisince alt liste degisir. Iklimlendirme eski liste + Kurumsal, digerleri ontolojiden birebir.
 
 class UrunEkleView extends StatefulWidget {
   const UrunEkleView({super.key});
@@ -78,17 +79,197 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     'asansor-yuruyen-merdiven': 'Asansör & Yürüyen Merdiven',
   };
 
-  final List<String> iklimAltKategoriler = const [
-    'Klima Sistemleri',
-    'Isı Pompası Sistemleri',
-    'Kombi & Kazan Sistemleri',
-    'Yerden Isıtma',
-    'Radyatör & Panel Sistemleri',
-    'Havalandırma Sistemleri',
-    'VRF & Merkezi Sistemler',
-    'İklimlendirme Otomasyonu',
-    'Kurumsal',
-  ];
+  final Map<String, List<String>> altKategoriler = const {
+    'banyo-mutfak': [
+      'Seramik Sağlık Gereçleri & Vitrifiye Sistemleri',
+      'Banyo Mobilyaları & Dolap Sistemleri',
+      'Armatür & Batarya Sistemleri',
+      'Duş Sistemleri',
+      'Küvet, Jakuzi & Hidromasaj Sistemleri',
+      'Gömme Rezervuar & Kumanda Paneli Sistemleri',
+      'Mutfak Eviye Sistemleri',
+      'Mutfak Fonksiyonel Sistemler',
+      'Banyo Aksesuar & Tamamlayıcı Sistemleri'
+    ],
+    'temizlik': [
+      'Profesyonel Yüzey & Zemin Temizlik Kimyasalları',
+      'Endüstriyel & Teknik Temizlik Sistemleri',
+      'Profesyonel Mutfak Hijyeni & Gıda Güvenliği Sistemleri',
+      'Çamaşırhane & Tekstil Hijyen Sistemleri',
+      'Dezenfeksiyon & Sterilizasyon Sistemleri',
+      'Temizlik Makine & Ekipman Sistemleri',
+      'Profesyonel Kağıt, Sarf & Tek Kullanımlık Sistemler',
+      'Hijyen Dispenser & Koku Sistemleri'
+    ],
+    'elektrik': [
+      'Alçak Gerilim Kablo & Kablo Taşıma Sistemleri',
+      'Elektrik Dağıtım, Koruma & Pano Sistemleri',
+      'Anahtar, Priz & Mekanizma Sistemleri',
+      'Busbar, Topraklama & Yıldırımdan Korunma Sistemleri',
+      'Aydınlatma Armatür Sistemleri',
+      'LED, Aydınlatma Kontrol & Driver Sistemleri',
+      'Otomasyon, Akıllı Bina & KNX Sistemleri',
+      'Enerji Yönetim, Kompanzasyon & Kesintisiz Güç Sistemleri'
+    ],
+    'hirdavat': [
+      'Profesyonel El Aletleri & Takım Setleri',
+      'Elektrikli & Akülü El Aletleri & Makine Sistemleri',
+      'Kesici Takım, Delici Uç & Aşındırıcı Sarf Sistemleri',
+      'Ölçüm, Lazer, Nivo & Test Cihazları',
+      'Kompresör, Pnömatik Alet & Hava Sistemleri',
+      'Bağlantı, Sabitleme & Ankraj Elemanları',
+      'Yapıştırıcı, Sızdırmazlık & Teknik Kimyasallar',
+      'Kişisel Koruyucu Donanım & İş Güvenliği Sistemleri',
+      'Takım Depolama, Taşıma & Atölye Sistemleri'
+    ],
+    'peyzaj': [
+      'Profesyonel Bahçe Makine & Motor Sistemleri',
+      'Otomatik Sulama & Damlama Sistemleri',
+      'Peyzaj Zemin & Yeşil Alan Sistemleri',
+      'Dış Mekân Zemin Kaplama & Duvar Sistemleri',
+      'Pergola, Gölgeleme & Dış Mekân Yapı Sistemleri',
+      'Dış Mekân Mobilya & Aksesuar Sistemleri',
+      'Bahçe El Aletleri & Bakım Ekipmanları',
+      'Dış Mekân Aydınlatma & Elektrik Sistemleri',
+      'Ahşap, Kompozit & WPC Dış Mekân Sistemleri'
+    ],
+    'tesisat-su': [
+      'Temiz Su Tesisat & Boru Sistemleri',
+      'Atık Su, Drenaj & Yağmur Suyu Sistemleri',
+      'Fittings, Pres & Bağlantı Sistemleri',
+      'Vana, Kontrol & Armatür Sistemleri',
+      'Pompa, Hidrofor & Basınçlandırma Sistemleri',
+      'Su Depolama, Arıtma & Filtrasyon Sistemleri',
+      'Yangın Tesisat & Sprinkler Sistemleri',
+      'Altyapı, Kanalizasyon & Yağ Ayırıcı Sistemleri'
+    ],
+    'yapi-malzemeleri': [
+      'Çimento & Bağlayıcı Sistemleri',
+      'Hazır Beton & Beton Katkı Sistemleri',
+      'Gazbeton, Tuğla & Duvar Blok Sistemleri',
+      'Alçı, Alçıpan & Bölme Duvar Sistemleri',
+      'Kuru Harç, Şap & Sıva Sistemleri',
+      'Yapıştırıcı, Derz & Yüzey Hazırlık Sistemleri',
+      'Donatı, Çelik Hasır & Kalıp Sistemleri',
+      'Yapısal Güçlendirme, Tamir & İnşaat Kimyasalları'
+    ],
+    'boya-dekorasyon': [
+      'İç Cephe Boya Sistemleri',
+      'Dış Cephe Boya & Cephe Kaplama Sistemleri',
+      'Ahşap Boya, Vernik & Ahşap Koruyucu Sistemleri',
+      'Metal Boya, Antipas & Korozyon Koruma Sistemleri',
+      'Endüstriyel, Epoksi & Zemin Kaplama Sistemleri',
+      'Koruyucu Kaplama & Yangın Geciktirici Sistemler',
+      'Astar, Macun, Alçı & Yüzey Hazırlık Sistemleri',
+      'Dekoratif, Efekt & İtalyan Boya Sistemleri'
+    ],
+    'cati-cephe': [
+      'Çatı Kaplama Sistemleri',
+      'Endüstriyel & Sandviç Panel Çatı Sistemleri',
+      'Çatı Yalıtım, Buhar Kesici & Su Yalıtım Sistemleri',
+      'Cephe Kaplama Sistemleri',
+      'Cephe Mantolama & ETICS Isı Yalıtım Sistemleri',
+      'Cephe Alt Konstrüksiyon, Taşıyıcı & Ankraj Sistemleri',
+      'Yağmur Suyu Tahliye, Oluk & İniş Sistemleri',
+      'Çatı Aksesuar, Işıklık & Güvenlik Sistemleri'
+    ],
+    'havuz-spa': [
+      'Havuz Yapı, Betonarme & Kaplama Sistemleri',
+      'Filtrasyon, Sirkülasyon, Pompa & Vana Sistemleri',
+      'Dezenfeksiyon, Dozajlama & Tuz Klor Jeneratör Sistemleri',
+      'Havuz Isıtma & Isı Pompası Sistemleri',
+      'Havuz Aydınlatma, Robot & Temizlik Sistemleri',
+      'Havuz Otomasyon & Akıllı Kontrol Sistemleri',
+      'Havuz Örtü, Lamel Cover & Güvenlik Sistemleri',
+      'Havuz Kimyasalları & Su Bakım Sistemleri',
+      'Spa, Jakuzi, Sauna & Wellness Sistemleri'
+    ],
+    'iklimlendirme': [
+      'Klima Sistemleri',
+      'Isı Pompası Sistemleri',
+      'Kombi & Kazan Sistemleri',
+      'Yerden Isıtma',
+      'Radyatör & Panel Sistemleri',
+      'Havalandırma Sistemleri',
+      'VRF & Merkezi Sistemler',
+      'İklimlendirme Otomasyonu',
+      'Kurumsal',
+    ],
+    'seramik-fayans': [
+      'Seramik & Porselen Karo Sistemleri',
+      'Büyük Ebat & Teknik Porselen Sistemleri',
+      'Doğal Taş, Mermer & Mozaik Sistemleri',
+      'Parke, Laminat & Ahşap Zemin Sistemleri',
+      'LVT, PVC, Vinil & Kauçuk Zemin Sistemleri',
+      'Endüstriyel, Epoksi & Yükseltilmiş Döşeme Sistemleri',
+      'Zemin Aksesuar, Profil & Uygulama Sistemleri',
+      'Dekoratif, 3D & Tasarım Zemin Sistemleri'
+    ],
+    'yalitim-izolasyon': [
+      'Isı Yalıtım & Mantolama Sistemleri',
+      'Su Yalıtım & Membran Sistemleri',
+      'Çatı, Temel & Bohçalama Yalıtım Sistemleri',
+      'Cephe & Giydirme Cephe İzolasyon Sistemleri',
+      'Ses Yalıtım & Akustik Düzenleme Sistemleri',
+      'Yangın Yalıtım & Pasif Yangın Durdurucu Sistemler',
+      'Teknik İzolasyon & Tesisat Yalıtım Sistemleri',
+      'Yalıtım Aksesuar, Bant & Tamamlayıcı Sistemleri'
+    ],
+    'yenilenebilir-enerji': [
+      'GES - Çatı Üstü Güneş Enerji Sistemleri',
+      'GES - Arazi Tipi Güneş Enerji Sistemleri',
+      'Fotovoltaik Panel Sistemleri',
+      'İnvertör Sistemleri',
+      'Güneş Montaj & Taşıyıcı Sistemleri',
+      'Enerji Depolama Sistemleri',
+      'Rüzgar Enerjisi Sistemleri (RES)',
+      'On-Grid / Off-Grid / Hibrit Enerji Sistemleri',
+      'EV Şarj Sistemleri & Altyapısı',
+      'Enerji Yönetim & İzleme Sistemleri'
+    ],
+    'cam-aluminyum': [
+      'Cam & Şişecam Sistemleri',
+      'Alüminyum Doğrama & Pencere Sistemleri',
+      'Cephe Giydirme & Curtain Wall Sistemleri',
+      'Sürme, Hebeschiebe & Katlanır Kapı Sistemleri',
+      'Küpeşte, Korkuluk & Balkon Sistemleri',
+      'Güneş Kırıcı, Louver & Gölgeleme Sistemleri',
+      'Otomatik Kapı, Fotoselli & Geçiş Sistemleri',
+      'Alüminyum Kompozit & Kaplama Aksesuar Sistemleri'
+    ],
+    'kapi-kilit': [
+      'Çelik Kapı & Güvenlik Kapı Sistemleri',
+      'İç Kapı, Ahşap & Melamin Kapı Sistemleri',
+      'Yangın Kapısı, Acil Çıkış & Duman Sızdırmaz Kapı Sistemleri',
+      'Endüstriyel, Seksiyonel & Garaj Kapı Sistemleri',
+      'Kilit, Barel & Silindir Güvenlik Sistemleri',
+      'Kapı Kol, Menteşe & Kapı Donanım Sistemleri',
+      'Otomatik Kapı, Fotoselli & Döner Kapı Sistemleri',
+      'Kartlı Geçiş, Turnike & Access Control Sistemleri'
+    ],
+    'guvenlik-yangin-zayif-akim': [
+      'Yangın Algılama, İhbar & Duman Tahliye Sistemleri',
+      'Acil Anons, Seslendirme & Acil Aydınlatma Sistemleri',
+      'CCTV, Kamera & Video Gözetim Sistemleri',
+      'Hırsız Alarm, Akıllı Ev Güvenlik & İhbar Sistemleri',
+      'İnterkom, Diafon & Görüntülü Konuşma Sistemleri',
+      'Zayıf Akım, Data, Network & Rack Kabinet Sistemleri',
+      'Personel Takip, PDKS & Ziyaretçi Yönetim Sistemleri',
+      'Paratoner, Yıldırımdan Korunma & Topraklama Sistemleri'
+    ],
+    'asansor-yuruyen-merdiven': [
+      'İnsan Asansörü & Konut Asansör Sistemleri',
+      'Yük, Sedye, Araç & Monşarj Asansör Sistemleri',
+      'Yürüyen Merdiven & Yürüyen Bant Sistemleri',
+      'Panoramik, Cam & Özel Tasarım Asansör Sistemleri',
+      'Engelli Platform, Merdiven Asansörü & Lift Sistemleri',
+      'Asansör Kabin, Kapı, Ray & Aksam Sistemleri',
+      'Mekanik Otopark & Araç Park Sistemleri',
+      'Asansör Modernizasyon, Bakım & Kurtarma Sistemleri'
+    ],
+  };
+
+  List<String> get seciliAltKategoriler => altKategoriler[seciliKategori] ?? altKategoriler['iklimlendirme']!;
 
   // KESIF TIPLERI
   final Map<String, String> kesifTipleri = const {
@@ -363,7 +544,8 @@ class _UrunEkleViewState extends State<UrunEkleView> {
       komisyonController.text = _sayiYaz(d['komisyon']);
       siraController.text = (d['sira'] ?? 1).toString();
       seciliKategori = kategoriler.containsKey(d['kategori']) ? d['kategori'] : 'iklimlendirme';
-      seciliAltKategori = iklimAltKategoriler.contains(d['altKategori']) ? d['altKategori'] : 'Klima Sistemleri';
+      final liste = altKategoriler[seciliKategori] ?? altKategoriler['iklimlendirme']!;
+      seciliAltKategori = liste.contains(d['altKategori']) ? d['altKategori'] : liste.first;
       satisTipi = d['satisTipi'] == 'kesif' ? 'kesif' : 'direkt';
       kesifTipi = kesifTipleri.containsKey(d['kesifTipi']) ? d['kesifTipi'] : 'ges';
       aktif = d['aktif'] == true;
@@ -565,16 +747,19 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                         style: const TextStyle(color: Colors.white),
                         decoration: _dec('KATEGORİ', ''),
                         items: kategoriler.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value, style: const TextStyle(color: Colors.white)))).toList(),
-                        onChanged: (v) => setState(() => seciliKategori = v ?? 'iklimlendirme'),
+                        onChanged: (v) => setState(() {
+                          seciliKategori = v ?? 'iklimlendirme';
+                          seciliAltKategori = (altKategoriler[seciliKategori] ?? altKategoriler['iklimlendirme']!).first;
+                        }),
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
-                        value: seciliAltKategori,
+                        value: seciliAltKategoriler.contains(seciliAltKategori) ? seciliAltKategori : seciliAltKategoriler.first,
                         dropdownColor: const Color(0xFF1A1A1A),
                         style: const TextStyle(color: Colors.white),
                         decoration: _dec('ALT KATEGORİ', ''),
-                        items: iklimAltKategoriler.map((e) => DropdownMenuItem(value: e, child: Text(e, style: const TextStyle(color: Colors.white)))).toList(),
-                        onChanged: (v) => setState(() => seciliAltKategori = v ?? 'Klima Sistemleri'),
+                        items: seciliAltKategoriler.map((e) => DropdownMenuItem(value: e, child: Text(e, style: const TextStyle(color: Colors.white)))).toList(),
+                        onChanged: (v) => setState(() => seciliAltKategori = v ?? seciliAltKategoriler.first),
                       ),
                       const SizedBox(height: 12),
 
