@@ -6,7 +6,7 @@ import 'package:minio/minio.dart';
 import 'package:ustam_gelsin/env.dart';
 import 'package:slugify/slugify.dart';
 
-// lib/features/admin/screens/urun_ekle_view.dart - V11 KATEGORIYE GORE ALT KATEGORI
+// lib/features/admin/screens/urun_ekle_view.dart - V12 KATEGORIYE GORE ALT KATEGORI KEY DUZELTME
 // Sira: Resim -> Baslik -> Marka -> Cozum Ortagi -> Kategori -> Aciklama -> Satis Tipi -> Fiyat/Kesif -> Komisyon
 // Cozum Ortgi Banneri: hug_market_bannerlar/{kategoriSlug} -> imageUrl, firma, aktif (ana sayfa + hug market)
 // Kategori Banneri: hug_market_kategori_bannerlar/{kategoriSlug} -> imageUrl, aktif (kategori sayfasinin en ustu)
@@ -743,6 +743,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
 
                       DropdownButtonFormField<String>(
                         value: seciliKategori,
+                        isExpanded: true,
                         dropdownColor: const Color(0xFF1A1A1A),
                         style: const TextStyle(color: Colors.white),
                         decoration: _dec('KATEGORİ', ''),
@@ -754,7 +755,9 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                       ),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
+                        key: ValueKey(seciliKategori),
                         value: seciliAltKategoriler.contains(seciliAltKategori) ? seciliAltKategori : seciliAltKategoriler.first,
+                        isExpanded: true,
                         dropdownColor: const Color(0xFF1A1A1A),
                         style: const TextStyle(color: Colors.white),
                         decoration: _dec('ALT KATEGORİ', ''),
@@ -779,6 +782,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                       if (satisTipi == 'kesif') ...[
                         DropdownButtonFormField<String>(
                           value: kesifTipi,
+                          isExpanded: true,
                           dropdownColor: const Color(0xFF1A1A1A),
                           style: const TextStyle(color: Colors.white),
                           decoration: _dec('KEŞİF FORMU TİPİ *', ''),
@@ -893,6 +897,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
                         value: bannerKategori,
+                        isExpanded: true,
                         dropdownColor: const Color(0xFF1A1A1A),
                         style: const TextStyle(color: Colors.white),
                         decoration: _dec('BANNER KATEGORİSİ', ''),
@@ -1023,6 +1028,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                       const SizedBox(height: 14),
                       DropdownButtonFormField<String>(
                         value: kategoriBannerKategori,
+                        isExpanded: true,
                         dropdownColor: const Color(0xFF1A1A1A),
                         style: const TextStyle(color: Colors.white),
                         decoration: _dec('KATEGORİ', ''),
