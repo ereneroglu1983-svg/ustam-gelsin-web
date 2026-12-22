@@ -184,6 +184,9 @@ Future<String?> odemeBilgiDogrulaAc(
   final sonuc = await showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
+    isDismissible: true,
+    enableDrag: true,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
     builder: (sheetContext) {
       return StatefulBuilder(
@@ -318,15 +321,27 @@ Future<String?> odemeBilgiDogrulaAc(
             if (sheetContext.mounted) Navigator.pop(sheetContext, onayId);
           }
 
+          final medya = MediaQuery.of(sheetContext);
+          final altBosluk = medya.viewInsets.bottom + medya.viewPadding.bottom + medya.systemGestureInsets.bottom + 20;
           return Padding(
-            padding: EdgeInsets.only(left: 20, right: 20, top: 16, bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 20),
+            padding: EdgeInsets.only(left: 20, right: 20, top: 16, bottom: altBosluk),
             child: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(4)))),
-                  const SizedBox(height: 14),
+                  Row(children: [
+                    const Spacer(),
+                    Center(child: Container(width: 44, height: 4, decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(4)))),
+                    const Spacer(),
+                    IconButton(
+                      onPressed: kaydediliyor ? null : () => Navigator.pop(sheetContext),
+                      icon: const Icon(Icons.close_rounded),
+                      tooltip: 'Kapat',
+                      style: IconButton.styleFrom(backgroundColor: const Color(0xFFF1F5F9), foregroundColor: const Color(0xFF0F172A)),
+                    ),
+                  ]),
+                  const SizedBox(height: 6),
                   Text('Teslimat ve Fatura Bilgilerin', style: GoogleFonts.poppins(fontWeight: FontWeight.w800, fontSize: 16)),
                   Text('Bilgilerin hesabından geldi. Eksik varsa doldur, yanlışsa düzelt.', style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey)),
                   const SizedBox(height: 12),
@@ -463,6 +478,22 @@ Future<String?> odemeBilgiDogrulaAc(
                         Text('Onayla ve Öde • ₺${toplam.toStringAsFixed(2)}',
                             style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
                       ]),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 48,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF0F2B5B),
+                        foregroundColor: Colors.white,
+                        disabledBackgroundColor: const Color(0xFF0F2B5B),
+                        disabledForegroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: kaydediliyor ? null : () => Navigator.pop(sheetContext),
+                      child: Text('Vazgeç', style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white)),
                     ),
                   ),
                 ],

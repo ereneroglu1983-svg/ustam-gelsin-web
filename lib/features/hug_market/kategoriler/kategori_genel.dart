@@ -120,13 +120,6 @@ class _KategoriGenelPageState extends State<KategoriGenelPage> {
           'olusturma': FieldValue.serverTimestamp(),
         });
       }
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        backgroundColor: kDark, behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        content: Text('Ürün sepetine eklendi', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-        action: SnackBarAction(label: 'SEPETE GİT', textColor: const Color(0xFFFFC24B), onPressed: _goSepet),
-      ));
     } catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Sepete eklenemedi: $e'), backgroundColor: Colors.red));
     } finally {
@@ -361,10 +354,10 @@ class _KategoriGenelPageState extends State<KategoriGenelPage> {
                     placeholder: (c, url) => const Center(child: CircularProgressIndicator(strokeWidth: 2, color: kColor)),
                     errorWidget: (c, url, e) => const Center(child: Icon(Icons.image_not_supported_outlined, color: kColor, size: 30)))),
           )),
-          Positioned(top: 8, left: 8, child: Container(
+          if (kesifMi) Positioned(top: 8, left: 8, child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: kesifMi ? kColor : kRed, borderRadius: BorderRadius.circular(6)),
-              child: Text(kesifMi ? 'TEKLİFLİ' : 'HEMEN SATIL',
+              decoration: BoxDecoration(color: kColor, borderRadius: BorderRadius.circular(6)),
+              child: Text('TEKLİFLİ',
                   style: GoogleFonts.poppins(fontSize: 8.5, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: 0.5)))),
           Positioned(top: 4, right: 4, child: Material(
             color: Colors.white, shape: const CircleBorder(side: BorderSide(color: kLine)), elevation: 1,
@@ -406,14 +399,16 @@ class _KategoriGenelPageState extends State<KategoriGenelPage> {
               Expanded(child: Text(ortak, maxLines: 1, overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.poppins(fontSize: 10, color: const Color(0xFF0B3D91), fontWeight: FontWeight.w700))),
             ]),
-            const SizedBox(height: 3),
-            Row(children: [
-              Icon(kesifMi ? Icons.assignment_turned_in_outlined : Icons.local_shipping_outlined, size: 13, color: const Color(0xFF16A34A)),
-              const SizedBox(width: 4),
-              Expanded(child: Text(kesifMi ? 'Ücretsiz keşif, teklif verilir' : '3 iş gününde şantiyene teslim',
-                  maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFF16A34A)))),
-            ]),
+            if (kesifMi) ...[
+              const SizedBox(height: 3),
+              Row(children: [
+                const Icon(Icons.assignment_turned_in_outlined, size: 13, color: Color(0xFF16A34A)),
+                const SizedBox(width: 4),
+                Expanded(child: Text('Ücretsiz keşif, teklif verilir',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w600, color: const Color(0xFF16A34A)))),
+              ]),
+            ],
             const Spacer(),
             if (kesifMi) ...[
               Text('Keşif ile fiyatlandırılır', maxLines: 1, overflow: TextOverflow.ellipsis, style: GoogleFonts.poppins(fontSize: 13.5, fontWeight: FontWeight.w800, color: kDark)),

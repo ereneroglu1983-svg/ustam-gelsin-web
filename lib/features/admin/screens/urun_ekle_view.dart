@@ -6,12 +6,14 @@ import 'package:minio/minio.dart';
 import 'package:ustam_gelsin/env.dart';
 import 'package:slugify/slugify.dart';
 
-// lib/features/admin/screens/urun_ekle_view.dart - V7 KESIF + COZUM ORTAGI + BANNER + ORTAK FIRMA BILGILERI + KOMISYON + KATEGORI BANNERI
+// lib/features/admin/screens/urun_ekle_view.dart - V10 KURUMSAL ALT KATEGORI + KURUMSAL KESIF TIPI
 // Sira: Resim -> Baslik -> Marka -> Cozum Ortagi -> Kategori -> Aciklama -> Satis Tipi -> Fiyat/Kesif -> Komisyon
 // Cozum Ortgi Banneri: hug_market_bannerlar/{kategoriSlug} -> imageUrl, firma, aktif (ana sayfa + hug market)
 // Kategori Banneri: hug_market_kategori_bannerlar/{kategoriSlug} -> imageUrl, aktif (kategori sayfasinin en ustu)
 // Ortak: hug_market_cozum_ortaklari/{slug} -> firmaAdi, unvan, adres, vergiDairesi, vergiNo, telefon, email, iban, yetkili
 // Komisyon: urunde 'komisyon' alani, adet basina bize kalacak sabit tutar (orn: split klima 2000)
+// DUZENLEME: Listeden kaleme bas -> form dolu gelir -> ayni kayit guncellenir, resim degismezse eski resim kalir
+// KURUMSAL: Iklimlendirme alt kategorisi 'Kurumsal' + kesif tipi 'kurumsal' (urun gibi yuklenir)
 
 class UrunEkleView extends StatefulWidget {
   const UrunEkleView({super.key});
@@ -43,6 +45,18 @@ class _UrunEkleViewState extends State<UrunEkleView> {
   final ortakYetkiliController = TextEditingController();
   bool ortakYukleniyor = false;
 
+  // DUZENLEME DURUMLARI
+  String? duzenlenenUrunId;
+  String mevcutUrunResimUrl = '';
+  String mevcutUrunResimPath = '';
+  String? duzenlenenOrtakId;
+  String? duzenlenenBannerId;
+  String mevcutBannerResimUrl = '';
+  String mevcutBannerResimPath = '';
+  String? duzenlenenKategoriBannerId;
+  String mevcutKategoriBannerResimUrl = '';
+  String mevcutKategoriBannerResimPath = '';
+
   final Map<String, String> kategoriler = const {
     'banyo-mutfak': 'Banyo & Mutfak',
     'temizlik': 'Temizlik & Hijyen',
@@ -73,6 +87,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     'Havalandırma Sistemleri',
     'VRF & Merkezi Sistemler',
     'İklimlendirme Otomasyonu',
+    'Kurumsal',
   ];
 
   // KESIF TIPLERI
@@ -83,6 +98,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     'isi-pompasi': 'Isı Pompası',
     'kaset': 'Kaset Tipi Klima',
     'vrf': 'VRF Sistem',
+    'kurumsal': 'Kurumsal – Toplu / Proje Teklifi',
   };
 
   String seciliKategori = 'iklimlendirme';
@@ -123,6 +139,12 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     return 'application/octet-stream';
   }
 
+  String _sayiYaz(dynamic v) {
+    final n = (v as num?) ?? 0;
+    if (n == 0) return '';
+    return n == n.roundToDouble() ? n.toInt().toString() : n.toString();
+  }
+
   // YENI: ORTAK FIRMA BILGILERI KAYDET
   Future<void> ortakKaydet() async {
     final firma = ortakFirmaController.text.trim();
@@ -131,7 +153,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
 
     setState(() => ortakYukleniyor = true);
     try {
-      final slug = slugify(firma, lowercase: true, delimiter: '-');
+      final slug = duzenlenenOrtakId ?? slugify(firma, lowercase: true, delimiter: '-');
       await FirebaseFirestore.instance.collection('hug_market_cozum_ortaklari').doc(slug).set({
         'firmaAdi': firma,
         'unvan': ortakUnvanController.text.trim(),
@@ -147,7 +169,8 @@ class _UrunEkleViewState extends State<UrunEkleView> {
       }, SetOptions(merge: true));
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('ORTAK KAYDEDILDI: $firma OK')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(duzenlenenOrtakId != null ? 'ORTAK GUNCELLENDI: $firma OK' : 'ORTAK KAYDEDILDI: $firma OK')));
+      setState(() => duzenlenenOrtakId = null);
     } catch (e, s) {
       print('ORTAK HATA: $e $s');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e'), duration: const Duration(seconds: 5)));
@@ -155,8 +178,9 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     if (mounted) setState(() => ortakYukleniyor = false);
   }
 
-  void ortakFormaDoldur(Map<String, dynamic> d) {
+  void ortakFormaDoldur(String docId, Map<String, dynamic> d) {
     setState(() {
+      duzenlenenOrtakId = docId;
       ortakFirmaController.text = (d['firmaAdi'] ?? '').toString();
       ortakUnvanController.text = (d['unvan'] ?? '').toString();
       ortakAdresController.text = (d['adres'] ?? '').toString();
@@ -167,12 +191,23 @@ class _UrunEkleViewState extends State<UrunEkleView> {
       ortakIbanController.text = (d['iban'] ?? '').toString();
       ortakYetkiliController.text = (d['yetkili'] ?? '').toString();
     });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ortak duzenleme modunda, yukaridaki form doldu')));
+  }
+
+  void ortakDuzenlemeIptal() {
+    setState(() {
+      duzenlenenOrtakId = null;
+      ortakFirmaController.clear(); ortakUnvanController.clear(); ortakAdresController.clear();
+      ortakVergiDairesiController.clear(); ortakVergiNoController.clear(); ortakTelefonController.clear();
+      ortakEmailController.clear(); ortakIbanController.clear(); ortakYetkiliController.clear();
+    });
   }
 
   Future<void> ortakSil(String docId) async {
     final confirm = await showDialog<bool>(context: context, builder: (_) => AlertDialog(title: const Text('Silinsin mi?'), content: const Text('Bu cozum ortagi kaydi silinecek'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Iptal')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sil'))]));
     if (confirm != true) return;
     await FirebaseFirestore.instance.collection('hug_market_cozum_ortaklari').doc(docId).delete();
+    if (duzenlenenOrtakId == docId) ortakDuzenlemeIptal();
   }
 
   Future<String?> resimYukle() async {
@@ -183,13 +218,40 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     return yol;
   }
 
+  void bannerFormaDoldur(String docId, Map<String, dynamic> d) {
+    setState(() {
+      duzenlenenBannerId = docId;
+      bannerKategori = kategoriler.containsKey(d['kategori']) ? d['kategori'] : (kategoriler.containsKey(docId) ? docId : 'iklimlendirme');
+      bannerFirmaController.text = (d['firma'] ?? '').toString();
+      bannerAltBaslikController.text = (d['altBaslik'] ?? '').toString();
+      bannerGosterimYeri = ['ana_sayfa', 'hug_market', 'ikisi'].contains(d['gosterimYeri']) ? d['gosterimYeri'] : 'ikisi';
+      bannerSiraController.text = (d['sira'] ?? 1).toString();
+      bannerAktif = d['aktif'] == true;
+      mevcutBannerResimUrl = (d['imageUrl'] ?? '').toString();
+      mevcutBannerResimPath = (d['imagePath'] ?? '').toString();
+      bannerResim = null; bannerBytes = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Banner duzenleme modunda, form doldu')));
+  }
+
+  void bannerDuzenlemeIptal() {
+    setState(() {
+      duzenlenenBannerId = null; mevcutBannerResimUrl = ''; mevcutBannerResimPath = '';
+      bannerFirmaController.clear(); bannerAltBaslikController.clear(); bannerSiraController.text = "1";
+      bannerResim = null; bannerBytes = null; bannerAktif = true; bannerGosterimYeri = 'ikisi';
+    });
+  }
+
   Future<void> bannerKaydet() async {
-    if (bannerResim == null || bannerBytes == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Once banner resmini sec kanka'))); return; }
+    if (bannerResim == null && duzenlenenBannerId == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Once banner resmini sec kanka'))); return; }
     setState(() => bannerYukleniyor = true);
     try {
-      final minio = _minioClient();
-      final yol = 'images/bannerlar/$bannerKategori-${DateTime.now().millisecondsSinceEpoch}-${bannerResim!.name}';
-      await minio.putObject('ustam-gelsin-medya', yol, Stream.value(bannerBytes!), size: bannerBytes!.length, metadata: {'Content-Type': _contentTypeFromName(bannerResim!.name)});
+      String yol = mevcutBannerResimPath;
+      if (bannerResim != null && bannerBytes != null) {
+        final minio = _minioClient();
+        yol = 'images/bannerlar/$bannerKategori-${DateTime.now().millisecondsSinceEpoch}-${bannerResim!.name}';
+        await minio.putObject('ustam-gelsin-medya', yol, Stream.value(bannerBytes!), size: bannerBytes!.length, metadata: {'Content-Type': _contentTypeFromName(bannerResim!.name)});
+      }
 
       await FirebaseFirestore.instance.collection('hug_market_bannerlar').doc(bannerKategori).set({
         'kategori': bannerKategori,
@@ -202,10 +264,13 @@ class _UrunEkleViewState extends State<UrunEkleView> {
         'aktif': bannerAktif,
         'tarih': FieldValue.serverTimestamp(),
       });
+      if (duzenlenenBannerId != null && duzenlenenBannerId != bannerKategori) {
+        await FirebaseFirestore.instance.collection('hug_market_bannerlar').doc(duzenlenenBannerId).delete();
+      }
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('BANNER YAYINDA: ${kategoriler[bannerKategori]} OK')));
-      setState(() { bannerResim = null; bannerBytes = null; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(duzenlenenBannerId != null ? 'BANNER GUNCELLENDI: ${kategoriler[bannerKategori]} OK' : 'BANNER YAYINDA: ${kategoriler[bannerKategori]} OK')));
+      bannerDuzenlemeIptal();
     } catch (e, s) {
       print('BANNER HATA: $e $s');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e'), duration: const Duration(seconds: 5)));
@@ -221,16 +286,39 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     final confirm = await showDialog<bool>(context: context, builder: (_) => AlertDialog(title: const Text('Silinsin mi?'), content: const Text('Bu banner silinecek, eski banner geri gelecek'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Iptal')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sil'))]));
     if (confirm != true) return;
     await FirebaseFirestore.instance.collection('hug_market_bannerlar').doc(docId).delete();
+    if (duzenlenenBannerId == docId) bannerDuzenlemeIptal();
+  }
+
+  void kategoriBannerFormaDoldur(String docId, Map<String, dynamic> d) {
+    setState(() {
+      duzenlenenKategoriBannerId = docId;
+      kategoriBannerKategori = kategoriler.containsKey(d['kategori']) ? d['kategori'] : (kategoriler.containsKey(docId) ? docId : 'iklimlendirme');
+      kategoriBannerAktif = d['aktif'] == true;
+      mevcutKategoriBannerResimUrl = (d['imageUrl'] ?? '').toString();
+      mevcutKategoriBannerResimPath = (d['imagePath'] ?? '').toString();
+      kategoriBannerResim = null; kategoriBannerBytes = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Kategori banneri duzenleme modunda, form doldu')));
+  }
+
+  void kategoriBannerDuzenlemeIptal() {
+    setState(() {
+      duzenlenenKategoriBannerId = null; mevcutKategoriBannerResimUrl = ''; mevcutKategoriBannerResimPath = '';
+      kategoriBannerResim = null; kategoriBannerBytes = null; kategoriBannerAktif = true;
+    });
   }
 
   // YENI: KATEGORI BANNERI KAYDET (KATEGORI SAYFASININ EN USTU)
   Future<void> kategoriBannerKaydet() async {
-    if (kategoriBannerResim == null || kategoriBannerBytes == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Once kategori banner resmini sec'))); return; }
+    if (kategoriBannerResim == null && duzenlenenKategoriBannerId == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Once kategori banner resmini sec'))); return; }
     setState(() => kategoriBannerYukleniyor = true);
     try {
-      final minio = _minioClient();
-      final yol = 'images/kategori-bannerlar/$kategoriBannerKategori-${DateTime.now().millisecondsSinceEpoch}-${kategoriBannerResim!.name}';
-      await minio.putObject('ustam-gelsin-medya', yol, Stream.value(kategoriBannerBytes!), size: kategoriBannerBytes!.length, metadata: {'Content-Type': _contentTypeFromName(kategoriBannerResim!.name)});
+      String yol = mevcutKategoriBannerResimPath;
+      if (kategoriBannerResim != null && kategoriBannerBytes != null) {
+        final minio = _minioClient();
+        yol = 'images/kategori-bannerlar/$kategoriBannerKategori-${DateTime.now().millisecondsSinceEpoch}-${kategoriBannerResim!.name}';
+        await minio.putObject('ustam-gelsin-medya', yol, Stream.value(kategoriBannerBytes!), size: kategoriBannerBytes!.length, metadata: {'Content-Type': _contentTypeFromName(kategoriBannerResim!.name)});
+      }
 
       await FirebaseFirestore.instance.collection('hug_market_kategori_bannerlar').doc(kategoriBannerKategori).set({
         'kategori': kategoriBannerKategori,
@@ -239,10 +327,13 @@ class _UrunEkleViewState extends State<UrunEkleView> {
         'aktif': kategoriBannerAktif,
         'tarih': FieldValue.serverTimestamp(),
       });
+      if (duzenlenenKategoriBannerId != null && duzenlenenKategoriBannerId != kategoriBannerKategori) {
+        await FirebaseFirestore.instance.collection('hug_market_kategori_bannerlar').doc(duzenlenenKategoriBannerId).delete();
+      }
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('KATEGORI BANNERI YAYINDA: ${kategoriler[kategoriBannerKategori]} OK')));
-      setState(() { kategoriBannerResim = null; kategoriBannerBytes = null; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(duzenlenenKategoriBannerId != null ? 'KATEGORI BANNERI GUNCELLENDI: ${kategoriler[kategoriBannerKategori]} OK' : 'KATEGORI BANNERI YAYINDA: ${kategoriler[kategoriBannerKategori]} OK')));
+      kategoriBannerDuzenlemeIptal();
     } catch (e, s) {
       print('KATEGORI BANNER HATA: $e $s');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e'), duration: const Duration(seconds: 5)));
@@ -258,10 +349,42 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     final confirm = await showDialog<bool>(context: context, builder: (_) => AlertDialog(title: const Text('Silinsin mi?'), content: const Text('Bu kategori banneri silinecek'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Iptal')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sil'))]));
     if (confirm != true) return;
     await FirebaseFirestore.instance.collection('hug_market_kategori_bannerlar').doc(docId).delete();
+    if (duzenlenenKategoriBannerId == docId) kategoriBannerDuzenlemeIptal();
+  }
+
+  void urunFormaDoldur(String docId, Map<String, dynamic> d) {
+    setState(() {
+      duzenlenenUrunId = docId;
+      adController.text = (d['ad'] ?? '').toString();
+      markaController.text = (d['marka'] ?? '').toString();
+      cozumOrtagiController.text = (d['cozumOrtagi'] ?? '').toString();
+      detayController.text = (d['detay'] ?? '').toString();
+      fiyatController.text = _sayiYaz(d['fiyat']);
+      komisyonController.text = _sayiYaz(d['komisyon']);
+      siraController.text = (d['sira'] ?? 1).toString();
+      seciliKategori = kategoriler.containsKey(d['kategori']) ? d['kategori'] : 'iklimlendirme';
+      seciliAltKategori = iklimAltKategoriler.contains(d['altKategori']) ? d['altKategori'] : 'Klima Sistemleri';
+      satisTipi = d['satisTipi'] == 'kesif' ? 'kesif' : 'direkt';
+      kesifTipi = kesifTipleri.containsKey(d['kesifTipi']) ? d['kesifTipi'] : 'ges';
+      aktif = d['aktif'] == true;
+      mevcutUrunResimUrl = (d['imageUrl'] ?? '').toString();
+      mevcutUrunResimPath = (d['imagePath'] ?? '').toString();
+      secilenResim = null; resimBytes = null;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Urun duzenleme modunda, en ustteki form doldu')));
+  }
+
+  void urunDuzenlemeIptal() {
+    setState(() {
+      duzenlenenUrunId = null; mevcutUrunResimUrl = ''; mevcutUrunResimPath = '';
+      adController.clear(); markaController.clear(); cozumOrtagiController.clear(); detayController.clear();
+      fiyatController.clear(); komisyonController.clear(); siraController.text = "1";
+      secilenResim = null; resimBytes = null; aktif = true;
+    });
   }
 
   Future<void> urunKaydet() async {
-    if (secilenResim == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Once resim sec kanka'))); return; }
+    if (secilenResim == null && duzenlenenUrunId == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Once resim sec kanka'))); return; }
     if (adController.text.trim().isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Baslik zorunlu kanka'))); return; }
     if (satisTipi == 'direkt' && fiyatController.text.trim().isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Fiyat zorunlu kanka'))); return; }
     if (satisTipi == 'kesif' && cozumOrtagiController.text.trim().isEmpty) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cozum ortagi adi zorunlu kanka'))); return; }
@@ -269,8 +392,12 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     setState(() => yukleniyor = true);
     try {
       final ad = adController.text.trim();
-      final slug = slugify(ad, lowercase: true, delimiter: '-') + '-${DateTime.now().millisecondsSinceEpoch}';
-      final imagePath = await resimYukle();
+      final slug = duzenlenenUrunId ?? (slugify(ad, lowercase: true, delimiter: '-') + '-${DateTime.now().millisecondsSinceEpoch}');
+      String? imagePath = mevcutUrunResimPath.isNotEmpty ? mevcutUrunResimPath : null;
+      if (secilenResim != null) {
+        imagePath = await resimYukle();
+        if (imagePath == null) throw Exception('Resim yuklenemedi');
+      }
       if (imagePath == null) throw Exception('Resim yuklenemedi');
 
       await FirebaseFirestore.instance.collection('hug_market_urunler').doc(slug).set({
@@ -289,13 +416,13 @@ class _UrunEkleViewState extends State<UrunEkleView> {
         'imageUrl': 'https://cdn.hemenustamgelsin.com/$imagePath',
         'sira': int.tryParse(siraController.text) ?? 0,
         'aktif': aktif,
-        'tarih': FieldValue.serverTimestamp(),
-      });
+        if (duzenlenenUrunId == null) 'tarih': FieldValue.serverTimestamp(),
+        'guncellemeTarihi': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('URUN YAYINDA: $ad OK')));
-      adController.clear(); markaController.clear(); detayController.clear(); fiyatController.clear(); komisyonController.clear(); siraController.text = "1";
-      setState(() { secilenResim = null; resimBytes = null; });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(duzenlenenUrunId != null ? 'URUN GUNCELLENDI: $ad OK' : 'URUN YAYINDA: $ad OK')));
+      urunDuzenlemeIptal();
     } catch (e, s) {
       print('URUN HATA: $e $s');
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e'), duration: const Duration(seconds: 5)));
@@ -311,6 +438,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     final confirm = await showDialog<bool>(context: context, builder: (_) => AlertDialog(title: const Text('Silinsin mi?'), content: const Text('Bu urun kaydi silinecek'), actions: [TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Iptal')), FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sil'))]));
     if (confirm != true) return;
     await FirebaseFirestore.instance.collection('hug_market_urunler').doc(docId).delete();
+    if (duzenlenenUrunId == docId) urunDuzenlemeIptal();
   }
 
   InputDecoration _dec(String label, String hint) => InputDecoration(
@@ -323,6 +451,61 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Colors.white24)),
     focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: const BorderSide(color: Colors.orange)),
   );
+
+  Widget _vazgecButonu(VoidCallback onPressed) => Padding(
+    padding: const EdgeInsets.only(top: 10),
+    child: OutlinedButton(onPressed: onPressed, style: OutlinedButton.styleFrom(foregroundColor: Colors.white, backgroundColor: const Color(0xFF0B1F3A), side: const BorderSide(color: Colors.white24), minimumSize: const Size(double.infinity, 48)), child: const Text('VAZGEÇ - YENİ KAYIT MODUNA DÖN', style: TextStyle(fontWeight: FontWeight.bold))),
+  );
+
+  Widget _kayitKarti({
+    required Widget leading,
+    required String title,
+    required String subtitle,
+    required bool secili,
+    required VoidCallback onTap,
+    required List<Widget> actions,
+    Color? subtitleColor,
+    Color background = const Color(0xFF0F0F0F),
+  }) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(12), border: Border.all(color: secili ? Colors.orange : Colors.white12)),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  leading,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                        const SizedBox(height: 4),
+                        Text(subtitle, style: TextStyle(color: subtitleColor ?? Colors.white54, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: actions),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _ikonButon(IconData icon, Color color, VoidCallback onPressed) {
+    return IconButton(icon: Icon(icon, color: color), onPressed: onPressed, visualDensity: VisualDensity.compact, padding: const EdgeInsets.all(6), constraints: const BoxConstraints());
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -338,11 +521,11 @@ class _UrunEkleViewState extends State<UrunEkleView> {
               children: [
                 Container(
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(color: const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white12)),
+                  decoration: BoxDecoration(color: const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(14), border: Border.all(color: duzenlenenUrunId != null ? Colors.orange : Colors.white12)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text('Yeni Ürün Ekle', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                      Text(duzenlenenUrunId != null ? 'Ürün Düzenle' : 'Yeni Ürün Ekle', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
                       const SizedBox(height: 14),
 
                       InkWell(
@@ -358,10 +541,13 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                           decoration: BoxDecoration(color: const Color(0xFF0F0F0F), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.withOpacity(0.6))),
                           child: resimBytes != null
                               ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(resimBytes!, fit: BoxFit.contain, width: double.infinity))
+                              : mevcutUrunResimUrl.isNotEmpty
+                              ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(mevcutUrunResimUrl, fit: BoxFit.contain, width: double.infinity, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54)))
                               : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.add_photo_alternate_outlined, color: Colors.orange, size: 42), SizedBox(height: 8), Text('ÜRÜN RESMİ SEÇ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
                         ),
                       ),
                       if (secilenResim != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(secilenResim!.name, style: const TextStyle(color: Colors.white54, fontSize: 12), overflow: TextOverflow.ellipsis)),
+                      if (secilenResim == null && duzenlenenUrunId != null) const Padding(padding: EdgeInsets.only(top: 6), child: Text('Resme dokunmazsan eski resim kalır, değiştirmek için resme bas', style: TextStyle(color: Colors.white54, fontSize: 12))),
                       const SizedBox(height: 14),
 
                       TextField(controller: adController, style: const TextStyle(color: Colors.white), decoration: _dec('ÜRÜN BAŞLIĞI *', 'Örn: 9000 BTU Inverter Klima A++')),
@@ -433,7 +619,8 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                       const SizedBox(height: 10),
                       yukleniyor
                           ? const Center(child: CircularProgressIndicator(color: Colors.orange))
-                          : ElevatedButton(onPressed: urunKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: const Text('ÜRÜNÜ YAYINLA', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                          : ElevatedButton(onPressed: urunKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: Text(duzenlenenUrunId != null ? 'ÜRÜNÜ GÜNCELLE' : 'ÜRÜNÜ YAYINLA', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                      if (duzenlenenUrunId != null) _vazgecButonu(urunDuzenlemeIptal),
                     ],
                   ),
                 ),
@@ -446,7 +633,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text('Çözüm Ortağı Firma Bilgileri (Satıcı)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                      Text(duzenlenenOrtakId != null ? 'Çözüm Ortağı Düzenle' : 'Çözüm Ortağı Firma Bilgileri (Satıcı)', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
                       const SizedBox(height: 6),
                       const Text('Bu bilgiler ödeme ekranında satıcı olarak ve mesafeli satış sözleşmesinde görünür. Firma adı, üründeki Çözüm Ortağı Adı ile aynı olmalı.', style: TextStyle(color: Colors.white54, fontSize: 12)),
                       const SizedBox(height: 14),
@@ -474,7 +661,8 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                       const SizedBox(height: 14),
                       ortakYukleniyor
                           ? const Center(child: CircularProgressIndicator(color: Colors.orange))
-                          : ElevatedButton(onPressed: ortakKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: const Text('ORTAK BİLGİLERİNİ KAYDET', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                          : ElevatedButton(onPressed: ortakKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: Text(duzenlenenOrtakId != null ? 'ORTAĞI GÜNCELLE' : 'ORTAK BİLGİLERİNİ KAYDET', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                      if (duzenlenenOrtakId != null) _vazgecButonu(ortakDuzenlemeIptal),
                       const SizedBox(height: 16),
                       StreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance.collection('hug_market_cozum_ortaklari').snapshots(),
@@ -486,16 +674,17 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                             children: docs.map((doc) {
                               final d = doc.data() as Map<String, dynamic>;
                               final eksik = (d['vergiNo'] ?? '').toString().isEmpty || (d['telefon'] ?? '').toString().isEmpty || (d['iban'] ?? '').toString().isEmpty;
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                decoration: BoxDecoration(color: const Color(0xFF0F0F0F), borderRadius: BorderRadius.circular(12), border: Border.all(color: eksik ? Colors.red.withOpacity(0.6) : Colors.white12)),
-                                child: ListTile(
-                                  onTap: () => ortakFormaDoldur(d),
-                                  leading: Icon(Icons.business_outlined, color: eksik ? Colors.red : Colors.green),
-                                  title: Text((d['firmaAdi'] ?? doc.id).toString(), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                                  subtitle: Text(eksik ? 'EKSİK BİLGİ VAR - düzenlemek için dokun' : (d['unvan'] ?? '').toString(), style: TextStyle(color: eksik ? Colors.red : Colors.white54, fontSize: 12)),
-                                  trailing: IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => ortakSil(doc.id)),
-                                ),
+                              return _kayitKarti(
+                                leading: Icon(Icons.business_outlined, color: eksik ? Colors.red : Colors.green, size: 36),
+                                title: (d['firmaAdi'] ?? doc.id).toString(),
+                                subtitle: eksik ? 'EKSİK BİLGİ VAR - düzenlemek için dokun' : (d['unvan'] ?? '').toString(),
+                                subtitleColor: eksik ? Colors.red : null,
+                                secili: duzenlenenOrtakId == doc.id,
+                                onTap: () => ortakFormaDoldur(doc.id, d),
+                                actions: [
+                                  _ikonButon(Icons.edit, Colors.orange, () => ortakFormaDoldur(doc.id, d)),
+                                  _ikonButon(Icons.delete, Colors.red, () => ortakSil(doc.id)),
+                                ],
                               );
                             }).toList(),
                           );
@@ -513,7 +702,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text('Kategori Bannerı (Çözüm Ortağı)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                      Text(duzenlenenBannerId != null ? 'Kategori Bannerı Düzenle (Çözüm Ortağı)' : 'Kategori Bannerı (Çözüm Ortağı)', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
                       const SizedBox(height: 6),
                       const Text('Seçtiğin kategorinin sayfasındaki eski bannerın yerine bu görsel çıkar. Kapatırsan eski banner geri gelir.', style: TextStyle(color: Colors.white54, fontSize: 12)),
                       const SizedBox(height: 14),
@@ -555,16 +744,20 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                           decoration: BoxDecoration(color: const Color(0xFF0F0F0F), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.withOpacity(0.6))),
                           child: bannerBytes != null
                               ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(bannerBytes!, fit: BoxFit.contain, width: double.infinity))
+                              : mevcutBannerResimUrl.isNotEmpty
+                              ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(mevcutBannerResimUrl, fit: BoxFit.contain, width: double.infinity, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54)))
                               : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.view_carousel_outlined, color: Colors.orange, size: 42), SizedBox(height: 8), Text('BANNER RESMİ SEÇ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
                         ),
                       ),
                       if (bannerResim != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(bannerResim!.name, style: const TextStyle(color: Colors.white54, fontSize: 12), overflow: TextOverflow.ellipsis)),
+                      if (bannerResim == null && duzenlenenBannerId != null) const Padding(padding: EdgeInsets.only(top: 6), child: Text('Resme dokunmazsan eski resim kalır, değiştirmek için resme bas', style: TextStyle(color: Colors.white54, fontSize: 12))),
                       const SizedBox(height: 8),
                       SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Aktif (sitede görünsün)', style: TextStyle(color: Colors.white)), value: bannerAktif, activeColor: Colors.orange, onChanged: (v) => setState(() => bannerAktif = v)),
                       const SizedBox(height: 10),
                       bannerYukleniyor
                           ? const Center(child: CircularProgressIndicator(color: Colors.orange))
-                          : ElevatedButton(onPressed: bannerKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: const Text('BANNERI YAYINLA', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                          : ElevatedButton(onPressed: bannerKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: Text(duzenlenenBannerId != null ? 'BANNERI GÜNCELLE' : 'BANNERI YAYINLA', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                      if (duzenlenenBannerId != null) _vazgecButonu(bannerDuzenlemeIptal),
                       const SizedBox(height: 16),
                       StreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance.collection('hug_market_bannerlar').snapshots(),
@@ -575,18 +768,17 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                           return Column(
                             children: docs.map((doc) {
                               final d = doc.data() as Map<String, dynamic>;
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                decoration: BoxDecoration(color: const Color(0xFF0F0F0F), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
-                                child: ListTile(
-                                  leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(d['imageUrl'] ?? '', width: 80, height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54))),
-                                  title: Text(kategoriler[doc.id] ?? doc.id, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                                  subtitle: Text('${(d['firma'] ?? '').toString()} | ${(d['altBaslik'] ?? '').toString()} | ${(d['gosterimYeri'] ?? '').toString()} | Sıra: ${(d['sira'] ?? '').toString()}', style: const TextStyle(color: Colors.white54)),
-                                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    IconButton(icon: Icon(d['aktif'] == true ? Icons.visibility : Icons.visibility_off, color: d['aktif'] == true ? Colors.green : Colors.grey), onPressed: () => bannerToggle(doc.id, d['aktif'] == true)),
-                                    IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => bannerSil(doc.id)),
-                                  ]),
-                                ),
+                              return _kayitKarti(
+                                leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(d['imageUrl'] ?? '', width: 80, height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54))),
+                                title: kategoriler[doc.id] ?? doc.id,
+                                subtitle: '${(d['firma'] ?? '').toString()} | ${(d['altBaslik'] ?? '').toString()} | ${(d['gosterimYeri'] ?? '').toString()} | Sıra: ${(d['sira'] ?? '').toString()}',
+                                secili: duzenlenenBannerId == doc.id,
+                                onTap: () => bannerFormaDoldur(doc.id, d),
+                                actions: [
+                                  _ikonButon(Icons.edit, Colors.orange, () => bannerFormaDoldur(doc.id, d)),
+                                  _ikonButon(d['aktif'] == true ? Icons.visibility : Icons.visibility_off, d['aktif'] == true ? Colors.green : Colors.grey, () => bannerToggle(doc.id, d['aktif'] == true)),
+                                  _ikonButon(Icons.delete, Colors.red, () => bannerSil(doc.id)),
+                                ],
                               );
                             }).toList(),
                           );
@@ -614,17 +806,18 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                         final id = docs[i].id;
                         final kesifMi = d['satisTipi'] == 'kesif';
                         final komisyon = (d['komisyon'] as num? ?? 0);
-                        return Container(
-                          decoration: BoxDecoration(color: const Color(0xFF1A1A1A), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
-                          child: ListTile(
-                            leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(d['imageUrl'] ?? '', width: 60, height: 60, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54))),
-                            title: Text(d['ad'] ?? '', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                            subtitle: Text(kesifMi ? '${d['altKategori']} | KEŞİF: ${d['kesifTipi']} | ${d['cozumOrtagi'] ?? ''} | Komisyon: $komisyon TL | Sıra: ${d['sira']}' : '${d['altKategori']} | ${d['fiyat']} TL | Komisyon: $komisyon TL | Sıra: ${d['sira']}', style: const TextStyle(color: Colors.white54)),
-                            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                              IconButton(icon: Icon(d['aktif'] == true ? Icons.visibility : Icons.visibility_off, color: d['aktif'] == true ? Colors.green : Colors.grey), onPressed: () => toggleAktif(id, d['aktif'] == true)),
-                              IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => silUrun(id)),
-                            ]),
-                          ),
+                        return _kayitKarti(
+                          background: const Color(0xFF1A1A1A),
+                          leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(d['imageUrl'] ?? '', width: 60, height: 60, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54))),
+                          title: (d['ad'] ?? '').toString(),
+                          subtitle: kesifMi ? '${d['altKategori']} | KEŞİF: ${d['kesifTipi']} | ${d['cozumOrtagi'] ?? ''} | Komisyon: $komisyon TL | Sıra: ${d['sira']}' : '${d['altKategori']} | ${d['fiyat']} TL | Komisyon: $komisyon TL | Sıra: ${d['sira']}',
+                          secili: duzenlenenUrunId == id,
+                          onTap: () => urunFormaDoldur(id, d),
+                          actions: [
+                            _ikonButon(Icons.edit, Colors.orange, () => urunFormaDoldur(id, d)),
+                            _ikonButon(d['aktif'] == true ? Icons.visibility : Icons.visibility_off, d['aktif'] == true ? Colors.green : Colors.grey, () => toggleAktif(id, d['aktif'] == true)),
+                            _ikonButon(Icons.delete, Colors.red, () => silUrun(id)),
+                          ],
                         );
                       },
                     );
@@ -639,7 +832,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text('Kategori Bannerı (Sayfanın En Üstü)', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
+                      Text(duzenlenenKategoriBannerId != null ? 'Kategori Bannerı Düzenle (Sayfanın En Üstü)' : 'Kategori Bannerı (Sayfanın En Üstü)', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 18)),
                       const SizedBox(height: 6),
                       const Text('Seçtiğin kategorinin sayfasına girince en üstte bu görsel çıkar. Çözüm ortağı bannerından ayrıdır. Resim alana otomatik sığar, ölçü ayarlaman gerekmez.', style: TextStyle(color: Colors.white54, fontSize: 12)),
                       const SizedBox(height: 14),
@@ -665,16 +858,20 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                           decoration: BoxDecoration(color: const Color(0xFF0F0F0F), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.withOpacity(0.6))),
                           child: kategoriBannerBytes != null
                               ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.memory(kategoriBannerBytes!, fit: BoxFit.contain, width: double.infinity))
+                              : mevcutKategoriBannerResimUrl.isNotEmpty
+                              ? ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(mevcutKategoriBannerResimUrl, fit: BoxFit.contain, width: double.infinity, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54)))
                               : const Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.image_outlined, color: Colors.orange, size: 42), SizedBox(height: 8), Text('KATEGORİ BANNER RESMİ SEÇ', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))]),
                         ),
                       ),
                       if (kategoriBannerResim != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(kategoriBannerResim!.name, style: const TextStyle(color: Colors.white54, fontSize: 12), overflow: TextOverflow.ellipsis)),
+                      if (kategoriBannerResim == null && duzenlenenKategoriBannerId != null) const Padding(padding: EdgeInsets.only(top: 6), child: Text('Resme dokunmazsan eski resim kalır, değiştirmek için resme bas', style: TextStyle(color: Colors.white54, fontSize: 12))),
                       const SizedBox(height: 8),
                       SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Aktif (sitede görünsün)', style: TextStyle(color: Colors.white)), value: kategoriBannerAktif, activeColor: Colors.orange, onChanged: (v) => setState(() => kategoriBannerAktif = v)),
                       const SizedBox(height: 10),
                       kategoriBannerYukleniyor
                           ? const Center(child: CircularProgressIndicator(color: Colors.orange))
-                          : ElevatedButton(onPressed: kategoriBannerKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: const Text('KATEGORİ BANNERINI YAYINLA', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                          : ElevatedButton(onPressed: kategoriBannerKaydet, style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.black, minimumSize: const Size(double.infinity, 52)), child: Text(duzenlenenKategoriBannerId != null ? 'KATEGORİ BANNERINI GÜNCELLE' : 'KATEGORİ BANNERINI YAYINLA', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                      if (duzenlenenKategoriBannerId != null) _vazgecButonu(kategoriBannerDuzenlemeIptal),
                       const SizedBox(height: 16),
                       StreamBuilder<QuerySnapshot>(
                         stream: FirebaseFirestore.instance.collection('hug_market_kategori_bannerlar').snapshots(),
@@ -685,18 +882,17 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                           return Column(
                             children: docs.map((doc) {
                               final d = doc.data() as Map<String, dynamic>;
-                              return Container(
-                                margin: const EdgeInsets.only(bottom: 8),
-                                decoration: BoxDecoration(color: const Color(0xFF0F0F0F), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white12)),
-                                child: ListTile(
-                                  leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(d['imageUrl'] ?? '', width: 80, height: 44, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54))),
-                                  title: Text(kategoriler[doc.id] ?? doc.id, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13)),
-                                  subtitle: Text(d['aktif'] == true ? 'Aktif' : 'Kapalı', style: const TextStyle(color: Colors.white54)),
-                                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                                    IconButton(icon: Icon(d['aktif'] == true ? Icons.visibility : Icons.visibility_off, color: d['aktif'] == true ? Colors.green : Colors.grey), onPressed: () => kategoriBannerToggle(doc.id, d['aktif'] == true)),
-                                    IconButton(icon: const Icon(Icons.delete, color: Colors.red), onPressed: () => kategoriBannerSil(doc.id)),
-                                  ]),
-                                ),
+                              return _kayitKarti(
+                                leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(d['imageUrl'] ?? '', width: 80, height: 44, fit: BoxFit.contain, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54))),
+                                title: kategoriler[doc.id] ?? doc.id,
+                                subtitle: d['aktif'] == true ? 'Aktif' : 'Kapalı',
+                                secili: duzenlenenKategoriBannerId == doc.id,
+                                onTap: () => kategoriBannerFormaDoldur(doc.id, d),
+                                actions: [
+                                  _ikonButon(Icons.edit, Colors.orange, () => kategoriBannerFormaDoldur(doc.id, d)),
+                                  _ikonButon(d['aktif'] == true ? Icons.visibility : Icons.visibility_off, d['aktif'] == true ? Colors.green : Colors.grey, () => kategoriBannerToggle(doc.id, d['aktif'] == true)),
+                                  _ikonButon(Icons.delete, Colors.red, () => kategoriBannerSil(doc.id)),
+                                ],
                               );
                             }).toList(),
                           );

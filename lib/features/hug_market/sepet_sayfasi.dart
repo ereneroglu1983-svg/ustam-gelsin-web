@@ -10,6 +10,7 @@ import 'package:ustam_gelsin/features/wallet/screens/odeme_sonuc_screen.dart';
 
 // Sepet: saticiya gore gruplu, premium kart, yapisik odeme cubugu.
 // Odeme akisi (dogrulama + iyzico) degistirilmedi.
+// YENI: Onayla ve Ode sonrasi iyzico yuklenene kadar bekleme ekrani.
 
 class SepetSayfasi extends StatefulWidget {
   const SepetSayfasi({super.key});
@@ -118,6 +119,48 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
     return liste;
   }
 
+  // YENI: iyzico yuklenene kadar tam ekran bekleme
+  void _beklemeEkraniAc() {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.white,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: Scaffold(
+          backgroundColor: Colors.white,
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Image.asset('assets/iyzico.png', width: 180, fit: BoxFit.contain,
+                      errorBuilder: (c, e, s) => Text('iyzico', style: GoogleFonts.poppins(fontSize: 32, fontWeight: FontWeight.w800, color: kDark))),
+                  const SizedBox(height: 28),
+                  const CircularProgressIndicator(color: kColor),
+                  const SizedBox(height: 20),
+                  Text('İŞLEMİNİZ GERÇEKLEŞTİRİLİYOR',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.w800, color: kDark, letterSpacing: 0.5)),
+                  const SizedBox(height: 8),
+                  Text('Güvenli ödeme sayfasına yönlendiriliyorsunuz, lütfen bekleyin.',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(fontSize: 12, fontWeight: FontWeight.w500, color: kGrey, height: 1.5)),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _beklemeEkraniKapat() {
+    if (mounted && Navigator.of(context, rootNavigator: true).canPop()) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
   // YENI: dogrulama artik onay id'si donuyor, null ise vazgecildi
   Future<void> _dogrulaVeOde(List<QueryDocumentSnapshot> docs, double toplam) async {
     if (_isProcessing) return;
@@ -133,6 +176,8 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
   Future<void> _odemeBaslat(List<QueryDocumentSnapshot> docs, double toplam, String onayId) async {
     if (_isProcessing) return;
     setState(() => _isProcessing = true);
+    _beklemeEkraniAc();
+    bool beklemeAcik = true;
     try {
       final urunler = await _odemeUrunlerListesi(docs);
 
@@ -152,6 +197,9 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
       if (!mounted) return;
 
       final sepetDocIds = docs.map((d) => d.id).toList();
+
+      _beklemeEkraniKapat();
+      beklemeAcik = false;
 
       Navigator.push(
         context,
@@ -212,6 +260,7 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
         ),
       );
     } catch (e) {
+      if (beklemeAcik) _beklemeEkraniKapat();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Hata: $e'), backgroundColor: Colors.red));
     } finally {
@@ -365,7 +414,7 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
     ));
   }
 
-  // Guven yazisi + 5 odeme logosu (iyzico, master, visa, troy, 3d secure)
+  // Guven yazisi + 5 odeme logosu (iyzico, master, 【entity-visa¦canonical_name=Visa】, troy, 3d secure)
   Widget _guvenSatiri() {
     Widget logo(String yol) => Container(
       width: 52, height: 28,
@@ -384,7 +433,7 @@ class _SepetSayfasiState extends State<SepetSayfasi> {
       Wrap(alignment: WrapAlignment.center, spacing: 6, runSpacing: 6, children: [
         logo('assets/iyzico.png'),
         logo('assets/master.png'),
-        logo('assets/visa.png'),
+        logo('assets/【entity-visa¦canonical_name=Visa】.png'),
         logo('assets/troy.png'),
         logo('assets/3D_secure.png'),
       ]),
