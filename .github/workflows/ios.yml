@@ -38,6 +38,7 @@ jobs:
 
       - name: Pod install
         run: |
+          sed -i '' "/target 'RunnerTests' do/,/end/d" ios/Podfile
           cd ios
           pod install --repo-update
 
