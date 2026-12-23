@@ -15,6 +15,7 @@ import 'package:slugify/slugify.dart';
 // DUZENLEME: Listeden kaleme bas -> form dolu gelir -> ayni kayit guncellenir, resim degismezse eski resim kalir
 // KURUMSAL: Iklimlendirme alt kategorisi 'Kurumsal' + kesif tipi 'kurumsal' (urun gibi yuklenir)
 // ALT KATEGORI: Kategori degisince alt liste degisir. Iklimlendirme eski liste + Kurumsal, digerleri ontolojiden birebir.
+// KATEGORISIZ BANNER: Banner kategorisinde 'Kategorisiz' secilirse kategori alani bos kaydedilir, belge kimligi benzersiz olur.
 
 class UrunEkleView extends StatefulWidget {
   const UrunEkleView({super.key});
@@ -292,7 +293,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
   bool aktif = true;
 
   // BANNER (COZUM ORTAGI - ANA SAYFA + HUG MARKET)
-  String bannerKategori = 'iklimlendirme';
+  String bannerKategori = 'iklimlendirme'; // '' = kategorisiz
   String bannerGosterimYeri = 'ikisi'; // ana_sayfa | hug_market | ikisi
   XFile? bannerResim;
   Uint8List? bannerBytes;
@@ -402,7 +403,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
   void bannerFormaDoldur(String docId, Map<String, dynamic> d) {
     setState(() {
       duzenlenenBannerId = docId;
-      bannerKategori = kategoriler.containsKey(d['kategori']) ? d['kategori'] : (kategoriler.containsKey(docId) ? docId : 'iklimlendirme');
+      bannerKategori = (d['kategori'] ?? '').toString().isEmpty ? '' : (kategoriler.containsKey(d['kategori']) ? d['kategori'] : (kategoriler.containsKey(docId) ? docId : 'iklimlendirme'));
       bannerFirmaController.text = (d['firma'] ?? '').toString();
       bannerAltBaslikController.text = (d['altBaslik'] ?? '').toString();
       bannerGosterimYeri = ['ana_sayfa', 'hug_market', 'ikisi'].contains(d['gosterimYeri']) ? d['gosterimYeri'] : 'ikisi';
@@ -427,14 +428,19 @@ class _UrunEkleViewState extends State<UrunEkleView> {
     if (bannerResim == null && duzenlenenBannerId == null) { ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Once banner resmini sec kanka'))); return; }
     setState(() => bannerYukleniyor = true);
     try {
+      final String bannerDocId = bannerKategori.isNotEmpty
+          ? bannerKategori
+          : (duzenlenenBannerId != null && !kategoriler.containsKey(duzenlenenBannerId)
+          ? duzenlenenBannerId!
+          : 'kategorisiz-${DateTime.now().millisecondsSinceEpoch}');
       String yol = mevcutBannerResimPath;
       if (bannerResim != null && bannerBytes != null) {
         final minio = _minioClient();
-        yol = 'images/bannerlar/$bannerKategori-${DateTime.now().millisecondsSinceEpoch}-${bannerResim!.name}';
+        yol = 'images/bannerlar/$bannerDocId-${DateTime.now().millisecondsSinceEpoch}-${bannerResim!.name}';
         await minio.putObject('ustam-gelsin-medya', yol, Stream.value(bannerBytes!), size: bannerBytes!.length, metadata: {'Content-Type': _contentTypeFromName(bannerResim!.name)});
       }
 
-      await FirebaseFirestore.instance.collection('hug_market_bannerlar').doc(bannerKategori).set({
+      await FirebaseFirestore.instance.collection('hug_market_bannerlar').doc(bannerDocId).set({
         'kategori': bannerKategori,
         'firma': bannerFirmaController.text.trim(),
         'altBaslik': bannerAltBaslikController.text.trim(),
@@ -445,12 +451,13 @@ class _UrunEkleViewState extends State<UrunEkleView> {
         'aktif': bannerAktif,
         'tarih': FieldValue.serverTimestamp(),
       });
-      if (duzenlenenBannerId != null && duzenlenenBannerId != bannerKategori) {
+      if (duzenlenenBannerId != null && duzenlenenBannerId != bannerDocId) {
         await FirebaseFirestore.instance.collection('hug_market_bannerlar').doc(duzenlenenBannerId).delete();
       }
 
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(duzenlenenBannerId != null ? 'BANNER GUNCELLENDI: ${kategoriler[bannerKategori]} OK' : 'BANNER YAYINDA: ${kategoriler[bannerKategori]} OK')));
+      final bannerAdi = bannerKategori.isEmpty ? 'Kategorisiz' : kategoriler[bannerKategori];
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(duzenlenenBannerId != null ? 'BANNER GUNCELLENDI: $bannerAdi OK' : 'BANNER YAYINDA: $bannerAdi OK')));
       bannerDuzenlemeIptal();
     } catch (e, s) {
       print('BANNER HATA: $e $s');
@@ -901,8 +908,11 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                         dropdownColor: const Color(0xFF1A1A1A),
                         style: const TextStyle(color: Colors.white),
                         decoration: _dec('BANNER KATEGORİSİ', ''),
-                        items: kategoriler.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value, style: const TextStyle(color: Colors.white)))).toList(),
-                        onChanged: (v) => setState(() => bannerKategori = v ?? 'iklimlendirme'),
+                        items: [
+                          const DropdownMenuItem(value: '', child: Text('Kategorisiz (Sadece Banner)', style: TextStyle(color: Colors.white))),
+                          ...kategoriler.entries.map((e) => DropdownMenuItem(value: e.key, child: Text(e.value, style: const TextStyle(color: Colors.white)))),
+                        ],
+                        onChanged: (v) => setState(() => bannerKategori = v ?? ''),
                       ),
                       const SizedBox(height: 12),
                       TextField(controller: bannerFirmaController, style: const TextStyle(color: Colors.white), decoration: _dec('FİRMA ADI', 'Örn: EGELAM Elektrik Aydınlatma')),
@@ -960,7 +970,7 @@ class _UrunEkleViewState extends State<UrunEkleView> {
                               final d = doc.data() as Map<String, dynamic>;
                               return _kayitKarti(
                                 leading: ClipRRect(borderRadius: BorderRadius.circular(8), child: Image.network(d['imageUrl'] ?? '', width: 80, height: 44, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const Icon(Icons.broken_image, color: Colors.white54))),
-                                title: kategoriler[doc.id] ?? doc.id,
+                                title: kategoriler[doc.id] ?? ((d['kategori'] ?? '').toString().isEmpty ? 'Kategorisiz' : doc.id),
                                 subtitle: '${(d['firma'] ?? '').toString()} | ${(d['altBaslik'] ?? '').toString()} | ${(d['gosterimYeri'] ?? '').toString()} | Sıra: ${(d['sira'] ?? '').toString()}',
                                 secili: duzenlenenBannerId == doc.id,
                                 onTap: () => bannerFormaDoldur(doc.id, d),
