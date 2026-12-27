@@ -56,3 +56,5 @@ service-account.json
 .settings/
 .project
 .classpath
+.next/
+hug-proje-seo/.next/
