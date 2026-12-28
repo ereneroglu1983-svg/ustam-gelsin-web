@@ -1,4 +1,4 @@
-# Flutter / Dart
+﻿# Flutter / Dart
 .dart_tool/
 .pub/
 build/
@@ -16,30 +16,27 @@ seo/.next/
 seo/out/
 seo/.vercel/
 
-<<<<<<< HEAD
-# HUG-PROJE-SEO - ESKİ PROJE, NODE_MODULES GİT'E GİRMESİN
+# HUG-PROJE-SEO - ESKÄ° PROJE, NODE_MODULES GÄ°T'E GÄ°RMESÄ°N
 hug-proje-seo/node_modules/
 hug-proje-seo/.next/
 hug-proje-seo/out/
-=======
 # HUG PROJE SEO - NEXT.JS
 hug-proje-seo/node_modules/
 hug-proje-seo/.next/
 hug-proje-seo/out/
 hug-proje-seo/.vercel/
->>>>>>> b7540fb6 (fix: hug-proje ignore + deploy-hug-pro - node_modules yok)
 
-# Firebase / Functions - TÜM CODEBASE'LER
+# Firebase / Functions - TÃœM CODEBASE'LER
 [STRIPPED 194 bytes]
 
-# ESKİ ÇÖP KLASÖRLER - BİR DAHA GİT'E GİRMESİN
+# ESKÄ° Ã‡Ã–P KLASÃ–RLER - BÄ°R DAHA GÄ°T'E GÄ°RMESÄ°N
 functions/
 functions_firebase/
 .firebase/
 .firebaserc
 .runtimeconfig.json
 
-# İşletim sistemi dosyaları
+# Ä°ÅŸletim sistemi dosyalarÄ±
 .DS_Store
 Thumbs.db
 
@@ -47,14 +44,19 @@ Thumbs.db
 assets/credentials/
 service-account.json
 
-# Firebase config dosyaları hariç tutma (İstisnalar)
+# Firebase config dosyalarÄ± hariÃ§ tutma (Ä°stisnalar)
 !google-services.json
 !GoogleService-Info.plist
 
-# IDE ve Editörler
+# IDE ve EditÃ¶rler
 .vscode/
 .settings/
 .project
 .classpath
 .next/
 hug-proje-seo/.next/
+
+# Yerel araclar ve yedekler
+optimize.py
+yedek_resimler/
+yedek_yeni_giris/
