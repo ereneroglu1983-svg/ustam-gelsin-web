@@ -64,7 +64,7 @@ class _HugMarketAppHomepageState extends State<HugMarketAppHomepage> {
           ListTile(
             leading: Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(10)), child: const Icon(Icons.handyman_outlined, color: Colors.orange)),
             title: Text('Usta Olarak', style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-            subtitle: Text('Sepette %5 indirim kazan', style: GoogleFonts.poppins(fontSize: 11)),
+            subtitle: Text('Usta hesabınla alışveriş yap', style: GoogleFonts.poppins(fontSize: 11)),
             onTap: () {
               Navigator.pop(ctx);
               Navigator.push(context, MaterialPageRoute(builder: (_) => const UstaLoginPage(targetRole: 'usta')));

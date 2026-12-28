@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'hug_pro_detay_sayfasi.dart';
 import '../../hug_pro/hug_pro_meslek_eslestirme.dart';
+import '../../hug_pro/hug_pro_home.dart';
 
 const _black = Color(0xFF0B0B0B);
 const _dark = Color(0xFF111111);
@@ -15,6 +16,35 @@ const _gray = Color(0xFF8E8E8E);
 
 class HugProjeIlanlari extends StatelessWidget {
   const HugProjeIlanlari({super.key});
+
+  String _kapakResmi(String? yapiTuruId) {
+    const map = {
+      'KONUT_MUSTAKIL': 'assets/yeni_giris/villa.webp',
+      'KONUT_VILLA': 'assets/yeni_giris/villa.webp',
+      'KONUT_APARTMAN': 'assets/yeni_giris/apartmansite.webp',
+      'KONUT_SITE': 'assets/yeni_giris/apartmansite.webp',
+      'KONUT_REZIDANS': 'assets/yeni_giris/rezidans.webp',
+      'KONUT_BUNGALOV': 'assets/yeni_giris/bungalov.webp',
+      'TICARI_OFIS': 'assets/yeni_giris/ofisavm.webp',
+      'TICARI_MAGAZA': 'assets/yeni_giris/magazarestoran.webp',
+      'TICARI_AVM': 'assets/yeni_giris/ofisavm.webp',
+      'TICARI_RESTORAN': 'assets/yeni_giris/magazarestoran.webp',
+      'TICARI_OTEL': 'assets/yeni_giris/otel.webp',
+      'ENDUSTRIYEL_FABRIKA': 'assets/yeni_giris/fabrika.webp',
+      'ENDUSTRIYEL_URETIM': 'assets/yeni_giris/fabrika.webp',
+      'ENDUSTRIYEL_DEPO': 'assets/yeni_giris/depohangar.webp',
+      'ENDUSTRIYEL_HANGAR': 'assets/yeni_giris/depohangar.webp',
+      'ENERJI_GES': 'assets/yeni_giris/ges.webp',
+      'ENERJI_RES': 'assets/yeni_giris/res.webp',
+      'ENERJI_TRAFO': 'assets/yeni_giris/genelproje.webp',
+      'SISTEM_BETONARME': 'assets/yeni_giris/genelproje.webp',
+      'SISTEM_CELIK': 'assets/yeni_giris/genelproje.webp',
+      'SISTEM_PREFABRIK': 'assets/yeni_giris/genelproje.webp',
+      'ALTYAPI': 'assets/yeni_giris/genelproje.webp',
+      'SU_ARITMA': 'assets/yeni_giris/genelproje.webp',
+    };
+    return map[yapiTuruId] ?? 'assets/yeni_giris/genelproje.webp';
+  }
 
   String _formatYapiAdi(String raw) {
     return raw.replaceAll('_', ' / ').replaceAll('TICARI', 'TİCARİ').replaceAll('OFIS', 'OFİS').replaceAll('MAGAZA', 'MAĞAZA');
@@ -126,27 +156,22 @@ class HugProjeIlanlari extends StatelessWidget {
       _showBlockedDialog(context, 'Giriş yapmanız gerekiyor. Bu ilanların detayları sadece doğrulanmış profesyonellere açıktır.');
       return;
     }
-
     showDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => const Center(child: CircularProgressIndicator(color: _gold, strokeWidth: 1.5)),
     );
-
     try {
       final sonuc = await HugProMeslekEslestirmeServisi.checkProYetki(
         uid: user.uid,
         ihtiyacIds: ihtiyacIds,
       );
-
       if (!context.mounted) return;
       Navigator.pop(context);
-
       if (!sonuc.isAuthorized) {
         _showBlockedDialog(context, sonuc.failReason ?? 'Bu ilanın detaylarını görüntülemek için yeterli mesleki yetkinliğiniz bulunmamaktadır. İlan sadece ilgili alanda doğrulanmış profesyonellere açıktır.');
         return;
       }
-
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -242,33 +267,49 @@ class HugProjeIlanlari extends StatelessWidget {
             child: Container(width: double.infinity, color: Colors.white, padding: const EdgeInsets.all(16), child: const Text('Henüz HUG Proje ilanı yok - İlk ilanı sen ver', style: TextStyle(fontSize: 11, color: _gray))),
           );
         }
-
         final docs = snapshot.data!.docs.where((d) {
           final data = d.data() as Map<String, dynamic>;
           return data['status'] == 'PROFESYONEL_ARANIYOR' || data['status'] == null;
         }).toList();
-
         if (docs.isEmpty) return const SizedBox.shrink();
-
         if (isWeb) {
           return ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {PointerDeviceKind.touch}, scrollbars: false),
             child: SizedBox(
-              height: 560,
+              height: 256,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 physics: const ClampingScrollPhysics(),
                 cacheExtent: 1000,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: docs.length,
-                itemBuilder: (context, index) => SizedBox(width: 400, child: _projeKarti(context, docs[index])),
+                itemCount: docs.length + (docs.length < 3 ? 1 : 0),
+                itemBuilder: (context, index) => SizedBox(width: 400, child: index == docs.length ? _projeYayinlaKarti(context) : _projeKarti(context, docs[index])),
               ),
             ),
           );
         } else {
-          return Column(children: docs.map((d) => _projeKarti(context, d)).toList());
+          return Column(children: [...docs.map((d) => _projeKarti(context, d)), if (docs.length < 3) _projeYayinlaKarti(context)]);
         }
       },
+    );
+  }
+
+  Widget _projeYayinlaKarti(BuildContext context) {
+    return RepaintBoundary(
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 16, right: 12),
+        decoration: BoxDecoration(border: Border.all(color: _gold.withOpacity(0.35))),
+        child: InkWell(
+          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HugProHomePage())),
+          child: Image.asset(
+            'assets/yeni_giris/proje_yayinla.webp',
+            width: double.infinity,
+            height: 240,
+            fit: BoxFit.fill,
+            errorBuilder: (c, e, s) => Container(width: double.infinity, height: 240, color: _black),
+          ),
+        ),
+      ),
     );
   }
 
@@ -283,205 +324,51 @@ class HugProjeIlanlari extends StatelessWidget {
     final olcekBirimli = data['olcekBirimli'] as Map<String, dynamic>?;
     final olcekList = _parseOlcek(olcek, olcekBirimli);
     final ihtiyacIds = (data['ihtiyacIds'] as List?)?.cast<String>() ?? [];
-    final aciklama = data['aciklama'] as String? ?? '';
-    final fotoUrls = (data['fotoUrls'] as List?)?.cast<String>() ?? [];
-    final createdAt = data['createdAt'] as Timestamp?;
-    final detaylar = data['detaylar'] as Map<String, dynamic>?;
-    final detaySayisi = detaylar?.length ?? 0;
-
-    final musteriAdiRaw = data['musteriAdi'] as String? ??
-        data['adSoyad'] as String? ??
-        data['userDisplayName'] as String? ??
-        data['displayName'] as String? ??
-        data['musteriAdSoyad'] as String? ??
-        data['musteriName'] as String?;
-    final musteriId = data['musteriId'] as String? ?? data['userId'] as String? ?? data['uid'] as String? ?? data['ownerId'] as String?;
 
     return RepaintBoundary(
       child: Container(
         margin: const EdgeInsets.only(bottom: 16, right: 12),
-        decoration: BoxDecoration(color: Colors.white, border: Border.all(color: Colors.black.withOpacity(0.06))),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              color: _black,
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-              child: Row(
-                children: [
-                  Container(width: 20, height: 1, color: _gold),
-                  const SizedBox(width: 8),
-                  Expanded(child: Text('$il / $ilce'.toUpperCase(), style: const TextStyle(color: Colors.white, fontSize: 9, letterSpacing: 1.5, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
-                  const SizedBox(width: 8),
-                  Text(_timeAgo(createdAt), style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 8, letterSpacing: 1)),
-                ],
+        decoration: BoxDecoration(border: Border.all(color: _gold.withOpacity(0.35))),
+        child: InkWell(
+          onTap: () => _handleDetayClick(context, doc.id, ihtiyacIds),
+          child: Stack(
+            children: [
+              Image.asset(
+                _kapakResmi(data['yapiTuruId'] as String?),
+                width: double.infinity,
+                height: 240,
+                fit: BoxFit.cover,
+                errorBuilder: (c, e, s) => Container(width: double.infinity, height: 240, color: _black),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.person, size: 12, color: _gold),
-                      const SizedBox(width: 6),
-                      Flexible(
-                        child: musteriAdiRaw != null && musteriAdiRaw.trim().isNotEmpty
-                            ? Text(_maskName(musteriAdiRaw), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.3), overflow: TextOverflow.ellipsis)
-                            : musteriId != null
-                            ? FutureBuilder<String?>(
-                          future: _fetchMusteriFromUserDoc(musteriId),
-                          builder: (ctx, snap) {
-                            if (!snap.hasData) return const Text('Müşteri', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold));
-                            return Text(_maskName(snap.data), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.3), overflow: TextOverflow.ellipsis);
-                          },
-                        )
-                            : Text(_maskName(musteriAdiRaw), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, letterSpacing: 0.3), overflow: TextOverflow.ellipsis),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(width: 4, height: 4, decoration: const BoxDecoration(color: _gold, shape: BoxShape.circle)),
-                      const SizedBox(width: 8),
-                      Flexible(child: Text('$il / $ilce', style: const TextStyle(fontSize: 8, letterSpacing: 1, color: _gray), overflow: TextOverflow.ellipsis)),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  _detayRow('YAPI', yapiTuru),
-                  _detayRow('AŞAMA', asama.toString().toUpperCase()),
-                  if (olcekList.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      decoration: BoxDecoration(color: Colors.white, border: Border.all(color: Colors.black.withOpacity(0.06))),
-                      child: Column(
-                        children: [
-                          Container(
-                            width: double.infinity,
-                            color: _black,
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            child: Row(
-                              children: [
-                                Container(width: 12, height: 1, color: _gold),
-                                const SizedBox(width: 6),
-                                const Expanded(child: Text('PROJE ÖLÇEKLERİ', style: TextStyle(color: Colors.white, fontSize: 7, letterSpacing: 1.5, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
-                              ],
-                            ),
-                          ),
-                          ...olcekList.map((entry) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: Colors.black.withOpacity(0.04)))),
-                              child: Row(
-                                children: [
-                                  SizedBox(width: 95, child: Text(_olcekLabel(entry.key), style: const TextStyle(fontSize: 7, letterSpacing: 1, color: _gray, fontWeight: FontWeight.w600), overflow: TextOverflow.ellipsis)),
-                                  const SizedBox(width: 8),
-                                  Container(width: 1, height: 12, color: Colors.black.withOpacity(0.1)),
-                                  const SizedBox(width: 8),
-                                  Expanded(child: Text(entry.value, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, letterSpacing: 0.2), overflow: TextOverflow.ellipsis)),
-                                ],
-                              ),
-                            );
-                          }).toList(),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 16),
-                  Container(
-                    width: double.infinity,
-                    color: const Color(0xFFF7F5F0),
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Container(width: 16, height: 1, color: _gold),
-                            const SizedBox(width: 8),
-                            const Expanded(child: Text('PROJE İÇİN ARANAN PROFESYONELLER', style: TextStyle(fontSize: 7, letterSpacing: 1.5, color: _gray, fontWeight: FontWeight.bold), overflow: TextOverflow.ellipsis)),
-                            const SizedBox(width: 8),
-                            Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2), color: _black, child: Text('${ihtiyacIds.length}', style: const TextStyle(fontSize: 7, color: Colors.white, fontWeight: FontWeight.bold))),
-                          ],
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          children: ihtiyacIds.map((id) {
-                            return Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                              decoration: BoxDecoration(color: Colors.white, border: Border.all(color: Colors.black.withOpacity(0.08))),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(width: 4, height: 4, decoration: const BoxDecoration(color: _gold, shape: BoxShape.circle)),
-                                  const SizedBox(width: 6),
-                                  Flexible(child: Text(_ihtiyacDisplay(id), style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w600, letterSpacing: 0.3), overflow: TextOverflow.ellipsis)),
-                                ],
-                              ),
-                            );
-                          }).toList(),
-                        ),
-                      ],
+              Positioned(
+                left: 0, right: 0, bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 36, 16, 14),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black.withOpacity(0.88)],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  if (aciklama.isNotEmpty) ...[
-                    Container(height: 1, color: Colors.black.withOpacity(0.06)),
-                    const SizedBox(height: 10),
-                    Text(aciklama, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, height: 1.5, color: Color(0xFF333333))),
-                    const SizedBox(height: 10),
-                    Container(height: 1, color: Colors.black.withOpacity(0.06)),
-                  ],
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.spaceBetween,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (fotoUrls.isNotEmpty)
-                        GestureDetector(
-                          onTap: () => _showGallery(context, fotoUrls),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                            decoration: BoxDecoration(border: Border.all(color: const Color(0xFFD6D6D6))),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(Icons.photo_library, size: 12, color: _black),
-                                const SizedBox(width: 6),
-                                Flexible(child: Text('${fotoUrls.length} FOTOĞRAF', style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 1), overflow: TextOverflow.ellipsis)),
-                              ],
-                            ),
-                          ),
-                        ),
-                      GestureDetector(
-                        onTap: () => _handleDetayClick(context, doc.id, ihtiyacIds),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-                          decoration: BoxDecoration(color: _gold, border: Border.all(color: _gold)),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  detaySayisi > 0 ? 'DETAY ($detaySayisi ALAN) + TEKLİF VER' : 'DETAY + TEKLİF VER',
-                                  style: const TextStyle(fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 1, color: _black),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              const Icon(Icons.arrow_outward, size: 12, color: _black),
-                            ],
-                          ),
-                        ),
+                      Container(width: 28, height: 2, color: _gold),
+                      const SizedBox(height: 8),
+                      Text(yapiTuru, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold, letterSpacing: 0.3), overflow: TextOverflow.ellipsis),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$il / $ilce${olcekList.isNotEmpty ? '  •  ${olcekList.first.value}' : ''}  •  ${asama.toString().toUpperCase()}',
+                        style: TextStyle(color: Colors.white.withOpacity(0.88), fontSize: 11, letterSpacing: 0.5),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

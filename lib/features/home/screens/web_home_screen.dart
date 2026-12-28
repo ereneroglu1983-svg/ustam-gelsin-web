@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
@@ -6,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:ustam_gelsin/core/services/auth_service.dart';
 import 'package:ustam_gelsin/web_dosyalari/musteri_kayit_ekrani.dart';
 import 'package:ustam_gelsin/web_dosyalari/usta_kayit_ekrani.dart';
@@ -14,9 +16,7 @@ import 'package:ustam_gelsin/web_dosyalari/usta_giris_ekrani.dart';
 import 'package:ustam_gelsin/web_dosyalari/pro_islemleri_web.dart';
 import 'package:ustam_gelsin/features/usta/screens/usta_profil_sayfasi.dart';
 import 'package:ustam_gelsin/features/musteri/screens/musteri_profil_sayfasi.dart';
-import 'package:ustam_gelsin/features/home/widgets/hizmetler_slider.dart';
 import 'package:ustam_gelsin/features/home/widgets/ilan_akisi_slider.dart';
-import 'package:ustam_gelsin/features/home/widgets/insaat_rehberi_slider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:ustam_gelsin/features/home/screens/nasil_calisir.dart';
 import 'package:ustam_gelsin/features/home/screens/home_page_ai.dart';
@@ -80,6 +80,8 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
   bool _isProfileLoading = false;
   double? _lat; double? _lng; bool _isLocationLoading = true;
   bool _isAdminCached = false;
+  String? _userRole;
+  String? _userName;
   static const String FIRMA_UNVANI = "Hemen Ustam Gelsin";
   static const String FIRMA_ADRES = "Sağlık Mh. Kurudere Cd. No:76/9 Salihli - MANİSA";
   static const String FIRMA_TELEFON = "0532 163 59 66";
@@ -92,11 +94,23 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
     super.initState();
     FirebaseAuth.instance.authStateChanges().listen((user) async {
       if (mounted) setState(() => _currentUser = user);
-      if (user != null) { _checkAdminStatus(); } else { if (mounted) setState(() => _isAdminCached = false); }
+      if (user != null) { _checkAdminStatus(); _loadUserInfo(user); } else { if (mounted) setState(() { _isAdminCached = false; _userRole = null; _userName = null; }); }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _initializeLocation());
   }
   Future<void> _checkAdminStatus() async { bool adminMi = await _authService.isAdmin(); if (mounted) setState(() => _isAdminCached = adminMi); }
+  Future<void> _loadUserInfo(User user) async {
+    String? role = await _authService.getUserRole();
+    String? name = user.displayName;
+    if (name == null || name.trim().isEmpty) {
+      try {
+        final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+        final d = doc.data();
+        if (d != null) name = (d['adSoyad'] ?? d['displayName'] ?? d['name'] ?? d['ad'] ?? d['fullName'])?.toString();
+      } catch (_) {}
+    }
+    if (mounted) setState(() { _userRole = role; _userName = name; });
+  }
   Future<void> _initializeLocation() async => await _determinePositionFromIP();
   Future<void> _determinePositionFromIP() async {
     try {
@@ -144,6 +158,16 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
     }
     if (page != null) Navigator.push(context, MaterialPageRoute(builder: (_) => page!));
   }
+  Future<void> _goProfile() async {
+    setState(() => _isProfileLoading = true);
+    bool adminMi = await _authService.isAdmin();
+    String? role = await _authService.getUserRole();
+    if (!mounted) return;
+    setState(() => _isProfileLoading = false);
+    if (adminMi) Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDashboard()));
+    else if (role == 'usta' || role == 'master') Navigator.push(context, MaterialPageRoute(builder: (_) => const UstaProfilSayfasi()));
+    else Navigator.push(context, MaterialPageRoute(builder: (_) => const MusteriProfilSayfasi()));
+  }
   @override
   Widget build(BuildContext context) {
     if (!kIsWeb) return const Scaffold(body: SizedBox.shrink());
@@ -158,14 +182,12 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
           physics: const ClampingScrollPhysics(),
           child: Column(children: [
             _buildHeader(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
-            _buildHero(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
-            _buildHugMarketBanner(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
-            _buildCozumOrtaklarimiz(isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
-            _buildTrustBar(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
-            _buildHowItWorks(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
-            _buildCanliIlanlarSection(isMobile: isMobile, isTablet: isTablet),
+            _currentUser == null
+                ? _buildGirisKartlari(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop)
+                : _buildKullaniciPaneli(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
+            _buildMarketVeOrtaklar(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
+            _buildCanliIlanlarSection(isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
             _buildHugProjeIlanlariSection(isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop),
-            _buildHizmetlerimizSection(isMobile: isMobile, isTablet: isTablet),
             _buildFooter(context, isMobile: isMobile, isTablet: isTablet, isDesktop: isDesktop)
           ]),
         ),
@@ -173,7 +195,7 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
     );
   }
   Widget _buildHeader(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
-    final menuItems = [
+    final menuItems = <Map<String, dynamic>>[
       {"title": "Nasıl Çalışır", "page": const NasilCalisirPage()},
       {"title": "AI Fiyat Tahmini", "page": const HomePageAI()},
       {"title": "Hakkımızda", "page": const BizKimizPage()},
@@ -195,141 +217,159 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
     if (isMobile) {
       return Padding(padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 12), child: Column(children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-          Image.asset('assets/web_logo.png', height: logoH),
-          _currentUser == null ? Row(mainAxisSize: MainAxisSize.min, children: [ElevatedButton(onPressed: () => _showSelectionDialog(context, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)), child: const Text("Üye Ol", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))), const SizedBox(width: 8), ElevatedButton(onPressed: () => _showSelectionDialog(context, false), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC143C), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)), child: const Text("GİRİŞ", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)))]) : Row(mainAxisSize: MainAxisSize.min, children: [if (_isAdminCached) IconButton(tooltip: "Admin Panel", icon: const Icon(Icons.admin_panel_settings, color: Color(0xFFFF7A00), size: 26), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDashboard()))), ElevatedButton(onPressed: _isProfileLoading ? null : () async { setState(() => _isProfileLoading = true); bool adminMi = await _authService.isAdmin(); String? role = await _authService.getUserRole(); if (!mounted) return; setState(() => _isProfileLoading = false); if (adminMi) Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDashboard())); else if (role == 'usta' || role == 'master') Navigator.push(context, MaterialPageRoute(builder: (_) => const UstaProfilSayfasi())); else Navigator.push(context, MaterialPageRoute(builder: (_) => const MusteriProfilSayfasi())); }, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10)), child: const Text("Profilim", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)))])
+          InkWell(onTap: () => launchUrl(Uri.parse('https://hemenustamgelsin.com'), webOnlyWindowName: '_self'), child: Image.asset('assets/web_logo.png', height: logoH, fit: BoxFit.contain)),
+          _currentUser == null
+              ? Row(mainAxisSize: MainAxisSize.min, children: [ElevatedButton(onPressed: () => _showSelectionDialog(context, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10)), child: const Text("Üye Ol", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold))), const SizedBox(width: 6), ElevatedButton(onPressed: () => _showSelectionDialog(context, false), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC143C), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10)), child: const Text("GİRİŞ", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)))])
+              : Row(mainAxisSize: MainAxisSize.min, children: [if (_isAdminCached) IconButton(tooltip: "Admin Panel", icon: const Icon(Icons.admin_panel_settings, color: Color(0xFFFF7A00), size: 26), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDashboard()))), ElevatedButton(onPressed: _isProfileLoading ? null : _goProfile, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10)), child: const Text("Profilim", style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold)))]),
         ]),
         const SizedBox(height: 12),
-        Wrap(spacing: 16, runSpacing: 8, alignment: WrapAlignment.center, children: menuItems.map((item) => buildMenuItem(item)).toList())
+        Wrap(spacing: 16, runSpacing: 10, alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: menuItems.map((item) => buildMenuItem(item)).toList()),
       ]));
     }
     return Padding(padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 16), child: Row(children: [
-      Image.asset('assets/web_logo.png', height: logoH),
+      InkWell(onTap: () => launchUrl(Uri.parse('https://hemenustamgelsin.com'), webOnlyWindowName: '_self'), child: Image.asset('assets/web_logo.png', height: logoH, fit: BoxFit.contain)),
       SizedBox(width: isTablet ? 20 : 50),
       Expanded(child: Wrap(spacing: isTablet ? 16 : 28, runSpacing: 10, alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: menuItems.map((item) => buildMenuItem(item)).toList())),
       const SizedBox(width: 20),
-      _currentUser == null ? Row(mainAxisSize: MainAxisSize.min, children: [ElevatedButton(onPressed: () => _showSelectionDialog(context, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)), child: const Text("Üye Ol", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))), const SizedBox(width: 12), ElevatedButton(onPressed: () => _showSelectionDialog(context, false), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC143C), padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)), child: const Text("GİRİŞ YAP", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))]) : Row(mainAxisSize: MainAxisSize.min, children: [if (_isAdminCached) Padding(padding: const EdgeInsets.only(right: 8), child: ElevatedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDashboard())), icon: const Icon(Icons.admin_panel_settings, color: Colors.white, size: 18), label: const Text("ADMİN", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF7A00), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14)))), ElevatedButton(onPressed: _isProfileLoading ? null : () async { setState(() => _isProfileLoading = true); bool adminMi = await _authService.isAdmin(); String? role = await _authService.getUserRole(); if (!mounted) return; setState(() => _isProfileLoading = false); if (adminMi) Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDashboard())); else if (role == 'usta' || role == 'master') Navigator.push(context, MaterialPageRoute(builder: (_) => const UstaProfilSayfasi())); else Navigator.push(context, MaterialPageRoute(builder: (_) => const MusteriProfilSayfasi())); }, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)), child: _isProfileLoading ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Text("Profilim", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))), const SizedBox(width: 12), OutlinedButton(onPressed: () async => await _authService.signOut(), style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)), child: const Text("Çıkış Yap", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)))])
+      _currentUser == null ? Row(mainAxisSize: MainAxisSize.min, children: [ElevatedButton(onPressed: () => _showSelectionDialog(context, true), style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)), child: const Text("Üye Ol", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))), const SizedBox(width: 12), ElevatedButton(onPressed: () => _showSelectionDialog(context, false), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC143C), padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)), child: const Text("GİRİŞ YAP", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)))]) : Row(mainAxisSize: MainAxisSize.min, children: [if (_isAdminCached) Padding(padding: const EdgeInsets.only(right: 8), child: ElevatedButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AdminDashboard())), icon: const Icon(Icons.admin_panel_settings, color: Colors.white, size: 18), label: const Text("ADMİN", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)), style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFFF7A00), padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14)))), ElevatedButton(onPressed: _isProfileLoading ? null : _goProfile, style: ElevatedButton.styleFrom(backgroundColor: Colors.black, padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)), child: _isProfileLoading ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Text("Profilim", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold))), const SizedBox(width: 12), OutlinedButton(onPressed: () async => await _authService.signOut(), style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14)), child: const Text("Çıkış Yap", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold)))])
     ]));
   }
-  Widget _buildHero(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
+  void _showRoleDialog(BuildContext context, String baslik, Widget giris, Widget kayit) {
+    showDialog(context: context, builder: (c) => AlertDialog(
+      title: Text(baslik),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(leading: const Icon(Icons.login), title: const Text("Giriş Yap"), onTap: () { Navigator.pop(c); Navigator.push(context, MaterialPageRoute(builder: (_) => giris)); }),
+        ListTile(leading: const Icon(Icons.person_add_outlined), title: const Text("Kayıt Ol"), onTap: () { Navigator.pop(c); Navigator.push(context, MaterialPageRoute(builder: (_) => kayit)); }),
+      ]),
+    ));
+  }
+  Widget _buildGirisKartlari(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
     final hPad = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
-    final titleSize = isMobile ? 32.0 : isTablet ? 42.0 : 62.0;
-    final descSize = isMobile ? 14.0 : isTablet ? 16.0 : 20.0;
-    final imgH = isMobile ? 280.0 : isTablet ? 420.0 : 600.0;
-    final textColumn = Column(crossAxisAlignment: isMobile ? CrossAxisAlignment.center : CrossAxisAlignment.start, children: [const SizedBox(height: 12), RichText(textAlign: isMobile ? TextAlign.center : TextAlign.start, text: TextSpan(style: GoogleFonts.poppins(fontSize: titleSize, fontWeight: FontWeight.bold, height: 1.05), children: const [TextSpan(text: "Ustanızı ", style: TextStyle(color: Colors.black87)), TextSpan(text: "Dakikalar ", style: TextStyle(color: Color(0xFFDC143C))), TextSpan(text: "İçinde Bulun", style: TextStyle(color: Colors.black87))])), const SizedBox(height: 12), Text("Yapay zeka ile anında fiyat tahmini alın, doğrulanmış ustalardan teklifler alın ve işinizi güvenle tamamlayın.", textAlign: isMobile ? TextAlign.center : TextAlign.start, style: TextStyle(fontSize: descSize, height: 1.6, color: Colors.black87)), const SizedBox(height: 18), const InsaatRehberiSlider()]);
-    final imageWidget = Image.asset('assets/usta.png', height: imgH, fit: BoxFit.contain, errorBuilder: (c, e, s) => Container(height: imgH, color: Colors.grey[100], child: const Center(child: Text("usta.png yüklenemedi"))));
-    if (isDesktop) return Padding(padding: EdgeInsets.fromLTRB(hPad, 0, hPad, 40), child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [Expanded(flex: 5, child: textColumn), const SizedBox(width: 60), Expanded(flex: 5, child: Align(alignment: Alignment.centerRight, child: imageWidget))]));
-    return Padding(padding: EdgeInsets.fromLTRB(hPad, 0, hPad, isMobile ? 20 : 40), child: Column(crossAxisAlignment: CrossAxisAlignment.center, children: [textColumn, const SizedBox(height: 20), imageWidget]));
+    final kartlar = [
+      _girisKarti(resim: 'assets/yeni_giris/usta_giris.webp', onTap: () => _showRoleDialog(context, 'Usta', UstaGirisEkrani(), UstaKayitEkrani())),
+      _girisKarti(resim: 'assets/yeni_giris/musteri_giris.webp', onTap: () => _showRoleDialog(context, 'Müşteri', MusteriGirisEkrani(), MusteriKayitEkrani())),
+      _girisKarti(resim: 'assets/yeni_giris/hugpro_giris.webp', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ProIslemleriWebScreen()))),
+    ];
+    return Padding(padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 32), child: Column(children: [
+      Text('—  TÜRKİYE\'NİN DİJİTAL İNŞAAT EKOSİSTEMİ  —', textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: isMobile ? 11 : 13, fontWeight: FontWeight.w800, letterSpacing: 3, color: const Color(0xFFDC143C))),
+      const SizedBox(height: 12),
+      RichText(textAlign: TextAlign.center, text: TextSpan(style: GoogleFonts.poppins(fontSize: isMobile ? 28 : 42, fontWeight: FontWeight.bold, height: 1.1), children: const [TextSpan(text: 'Uygulamaya ', style: TextStyle(color: Colors.black87)), TextSpan(text: 'Hoş Geldiniz', style: TextStyle(color: Color(0xFFDC143C)))])),
+      const SizedBox(height: 10),
+      Text('Size uygun giriş seçeneğini belirleyin ve hemen başlayın.', textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: isMobile ? 13 : 15, color: Colors.black54)),
+      const SizedBox(height: 28),
+      isMobile
+          ? Column(children: [kartlar[0], const SizedBox(height: 16), kartlar[1], const SizedBox(height: 16), kartlar[2]])
+          : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: kartlar[0]), const SizedBox(width: 20), Expanded(child: kartlar[1]), const SizedBox(width: 20), Expanded(child: kartlar[2])]),
+    ]));
   }
-  Widget _buildHugMarketBanner(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
-    final hMargin = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
-    void goToHugMarket() => Navigator.push(context, MaterialPageRoute(builder: (_) => const HugMarketHomepage()));
-    void goToHugPro() => Navigator.push(context, MaterialPageRoute(builder: (_) => const HugProHomePage()));
-    final hugProImage = ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.asset('assets/hug_pro/web_banner.webp', fit: BoxFit.contain, width: double.infinity, errorBuilder: (c, e, s) => Container(height: 240, color: Colors.grey[100], child: const Center(child: Icon(Icons.image_not_supported_outlined, color: Colors.grey, size: 40)))));
-    final hugMarketImage = ClipRRect(borderRadius: BorderRadius.circular(12), child: Stack(children: [Image.asset('assets/hug_market/hugmarket.png', fit: BoxFit.contain, width: double.infinity, errorBuilder: (c, e, s) => Container(height: 240, color: Colors.grey[100], child: const Center(child: Icon(Icons.image_not_supported_outlined, color: Colors.grey, size: 40)))), Positioned(top: 10, right: 10, child: InkWell(onTap: goToHugMarket, borderRadius: BorderRadius.circular(20), child: Container(padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7), decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(20)), child: Text("Marketi Keşfet →", style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 11)))))]));
-    final bannerInner = Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5E7EB), width: 1.5)), child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5), decoration: BoxDecoration(color: const Color(0xFFF3F4F6), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5E7EB), width: 1)), child: Text("HUG EKOSİSTEMİ", style: GoogleFonts.poppins(fontSize: 10, fontWeight: FontWeight.w700, letterSpacing: 0.8, color: const Color(0xFF6B7280)))), const SizedBox(height: 10), isMobile ? Column(children: [InkWell(onTap: goToHugPro, borderRadius: BorderRadius.circular(12), child: hugProImage), const SizedBox(height: 12), InkWell(onTap: goToHugMarket, borderRadius: BorderRadius.circular(12), child: hugMarketImage)]) : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(child: Padding(padding: const EdgeInsets.only(right: 6), child: InkWell(onTap: goToHugPro, borderRadius: BorderRadius.circular(12), child: hugProImage))), Expanded(child: Padding(padding: const EdgeInsets.only(left: 6), child: InkWell(onTap: goToHugMarket, borderRadius: BorderRadius.circular(12), child: hugMarketImage)))])])));
-    return Container(margin: EdgeInsets.fromLTRB(hMargin, 0, hMargin, 20), child: bannerInner);
-  }
-  Widget _buildCozumOrtaklarimiz({required bool isMobile, required bool isTablet, required bool isDesktop}) {
-    final hMargin = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('hug_market_bannerlar').where('aktif', isEqualTo: true).snapshots(),
-      builder: (context, snap) {
-        if (!snap.hasData) return const SizedBox.shrink();
-        final docs = snap.data!.docs.where((doc) {
-          final d = doc.data() as Map<String, dynamic>;
-          final yer = (d['gosterimYeri'] ?? '').toString();
-          return yer.isEmpty || yer == 'ana_sayfa' || yer == 'ikisi';
-        }).toList();
-        docs.sort((a, b) {
-          final da = a.data() as Map<String, dynamic>;
-          final db = b.data() as Map<String, dynamic>;
-          final sa = (da['sira'] as num? ?? 999).toInt();
-          final sb = (db['sira'] as num? ?? 999).toInt();
-          return sa.compareTo(sb);
-        });
-        if (docs.isEmpty) return const SizedBox.shrink();
-        return Container(
-          margin: EdgeInsets.fromLTRB(hMargin, 0, hMargin, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                width: double.infinity,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFB91C1C),
-                  borderRadius: BorderRadius.circular(8),
-                  boxShadow: [BoxShadow(color: const Color(0xFFB91C1C).withOpacity(0.18), blurRadius: 6, offset: const Offset(0, 2))],
-                ),
-                child: Center(
-                  child: Text(
-                    'ÇÖZÜM ORTAKLARIMIZ',
-                    style: GoogleFonts.poppins(color: const Color(0xFF0A0A0A), fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 1.0),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: isMobile ? 2 : isTablet ? 3 : 4, childAspectRatio: 1.4, crossAxisSpacing: 14, mainAxisSpacing: 14),
-                itemCount: docs.length,
-                itemBuilder: (_, i) {
-                  final d = docs[i].data() as Map<String, dynamic>;
-                  final slug = (d['kategori'] ?? docs[i].id).toString();
-                  final altBaslik = (d['altBaslik'] ?? '').toString();
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                        height: 20,
-                        child: Center(child: Text(altBaslik, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: 11, fontWeight: FontWeight.w700, color: const Color(0xFF0F172A)))),
-                      ),
-                      const SizedBox(height: 4),
-                      Expanded(
-                        child: InkWell(
-                          onTap: () => _goKategoriSlug(slug),
-                          borderRadius: BorderRadius.circular(12),
-                          child: Container(
-                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFE2E8F0))),
-                            clipBehavior: Clip.antiAlias,
-                            child: Image.network(
-                              (d['imageUrl'] ?? '').toString(),
-                              fit: BoxFit.contain,
-                              width: double.infinity,
-                              height: double.infinity,
-                              errorBuilder: (c, e, s) => Container(color: Colors.white, child: Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 11)))),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ],
+  Widget _girisKarti({required String resim, required VoidCallback onTap}) {
+    return Container(
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.10), blurRadius: 24, offset: const Offset(0, 10))]),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: onTap,
+          child: AspectRatio(
+            aspectRatio: 0.89,
+            child: Image.asset(resim, width: double.infinity, height: double.infinity, fit: BoxFit.fill, errorBuilder: (c, e, s) => Container(color: const Color(0xFF111111))),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
-  Widget _buildTrustBar(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
-    final hMargin = isMobile ? 16.0 : isTablet ? 24.0 : 80.0; final hPad = isMobile ? 16.0 : 40.0;
-    return Container(margin: EdgeInsets.fromLTRB(hMargin, 0, hMargin, 20), padding: EdgeInsets.symmetric(vertical: 24, horizontal: hPad), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 25)]), child: Wrap(spacing: isMobile ? 20 : 40, runSpacing: 20, alignment: WrapAlignment.spaceAround, children: const [_IconText(icon: Icons.lock, title: "SSL Güvenli Ödeme\n256-bit şifreleme"), _IconText(icon: Icons.verified_user, title: "Doğrulanmış Ustalar\nKimlik doğrulaması yapılmış"), _IconText(icon: Icons.access_time_filled, title: "7/24 Acil Usta\nHer zaman yanınızdayız"), _IconText(icon: Icons.auto_awesome, title: "AI Fiyat Tahmini\nYüksek doğruluk oranı")]));
-  }
-  Widget _buildHowItWorks(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
+  Widget _buildKullaniciPaneli(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
     final hPad = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
-    return Padding(padding: EdgeInsets.fromLTRB(hPad, isMobile ? 20 : 40, hPad, isMobile ? 30 : 60), child: Column(children: [Text("Nasıl Çalışır?", style: GoogleFonts.poppins(fontSize: isMobile ? 26 : 36, fontWeight: FontWeight.bold)), const SizedBox(height: 32), Wrap(spacing: isMobile ? 20 : 50, runSpacing: 30, alignment: WrapAlignment.center, children: const [_Step(num: "1", title: "İlanını Oluştur", subtitle: "İhtiyacını detaylı anlat"), _Step(num: "2", title: "AI Fiyat Tahmini Al", subtitle: "Anında fiyat aralığı gör"), _Step(num: "3", title: "Teklifleri Karşılaştır", subtitle: "Doğrulanmış ustalardan teklifler"), _Step(num: "4", title: "Ustanı Seç", subtitle: "Güvenle işi tamamla")])]));
+    final role = (_userRole ?? '').toLowerCase();
+    final isUsta = role == 'usta' || role == 'master';
+    final isPro = role.contains('pro');
+    final ad = (_userName != null && _userName!.trim().isNotEmpty) ? _userName!.trim() : 'Hoş Geldiniz';
+    final List<Map<String, dynamic>> aksiyonlar = isPro
+        ? [
+      {'icon': Icons.apartment, 'baslik': 'Yeni Projeler', 'alt': 'Size uygun projeler', 'page': const HugProHomePage()},
+      {'icon': Icons.description_outlined, 'baslik': 'Tekliflerim', 'alt': 'Verdiğiniz teklifler', 'page': const HugProHomePage()},
+      {'icon': Icons.chat_bubble_outline, 'baslik': 'Mesajlar', 'alt': 'Okunmamış mesajlar', 'page': const HugProHomePage()},
+      {'icon': Icons.verified, 'baslik': 'Profilim', 'alt': 'Firma bilgileriniz', 'page': const HugProHomePage()},
+    ]
+        : isUsta
+        ? [
+      {'icon': Icons.work_outline, 'baslik': 'Yeni İlanlar', 'alt': 'Size uygun işler', 'page': const UstaProfilSayfasi()},
+      {'icon': Icons.description_outlined, 'baslik': 'Tekliflerim', 'alt': 'Verdiğiniz teklifler', 'page': const UstaProfilSayfasi()},
+      {'icon': Icons.chat_bubble_outline, 'baslik': 'Mesajlar', 'alt': 'Okunmamış mesajlar', 'page': const UstaProfilSayfasi()},
+      {'icon': Icons.account_balance_wallet_outlined, 'baslik': 'Bakiyem', 'alt': 'Cüzdanınız', 'page': const UstaProfilSayfasi()},
+    ]
+        : [
+      {'icon': Icons.assignment_outlined, 'baslik': 'Aktif İlanlarım', 'alt': 'Devam eden işleriniz', 'page': const MusteriProfilSayfasi()},
+      {'icon': Icons.local_offer_outlined, 'baslik': 'Gelen Teklifler', 'alt': 'Ustalardan teklifler', 'page': const MusteriProfilSayfasi()},
+      {'icon': Icons.chat_bubble_outline, 'baslik': 'Mesajlar', 'alt': 'Okunmamış mesajlar', 'page': const MusteriProfilSayfasi()},
+      {'icon': Icons.auto_awesome, 'baslik': 'AI Fiyat Tahmini', 'alt': 'Hemen hesaplayın', 'page': const HomePageAI()},
+    ];
+    final panelRenk = isPro ? const Color(0xFF0B0B0B) : Colors.white;
+    final yaziRenk = isPro ? Colors.white : Colors.black87;
+    final vurgu = isPro ? const Color(0xFFC8A45D) : const Color(0xFFDC143C);
+    Widget aksiyonKart(Map<String, dynamic> a) => InkWell(
+      onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => a['page'] as Widget)),
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(color: isPro ? const Color(0xFF161616) : const Color(0xFFF9FAFB), borderRadius: BorderRadius.circular(16), border: Border.all(color: isPro ? const Color(0xFFC8A45D).withOpacity(0.35) : const Color(0xFFE5E7EB))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Container(width: 44, height: 44, decoration: BoxDecoration(color: vurgu.withOpacity(0.10), borderRadius: BorderRadius.circular(12)), child: Icon(a['icon'] as IconData, color: vurgu, size: 23)),
+          const SizedBox(height: 14),
+          Text(a['baslik'] as String, style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.w800, color: yaziRenk)),
+          const SizedBox(height: 3),
+          Text(a['alt'] as String, style: GoogleFonts.poppins(fontSize: 12, color: isPro ? Colors.white60 : Colors.black54)),
+        ]),
+      ),
+    );
+    return Padding(padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 24), child: Container(
+      width: double.infinity,
+      padding: EdgeInsets.all(isMobile ? 18 : 32),
+      decoration: BoxDecoration(color: panelRenk, borderRadius: BorderRadius.circular(20), border: Border.all(color: isPro ? const Color(0xFFC8A45D).withOpacity(0.5) : const Color(0xFFE5E7EB)), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 20, offset: const Offset(0, 8))]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (isPro) Text('HUG PRO', style: GoogleFonts.poppins(fontSize: 11, letterSpacing: 3, fontWeight: FontWeight.w800, color: const Color(0xFFC8A45D))),
+        if (isPro) const SizedBox(height: 6),
+        Text('Hoş Geldin, $ad', style: GoogleFonts.poppins(fontSize: isMobile ? 22 : 32, fontWeight: FontWeight.w800, color: yaziRenk)),
+        const SizedBox(height: 4),
+        Text(isPro ? 'Size uygun projeler ve teklifleriniz' : isUsta ? 'Bugün sana uygun yeni işler var' : 'İlanların ve gelen tekliflerin burada', style: GoogleFonts.poppins(fontSize: 13, color: isPro ? Colors.white70 : Colors.black54)),
+        const SizedBox(height: 24),
+        isMobile
+            ? Wrap(spacing: 14, runSpacing: 14, children: aksiyonlar.map((a) => SizedBox(width: (MediaQuery.of(context).size.width - hPad * 2 - 50) / 2, child: aksiyonKart(a))).toList())
+            : Row(children: [Expanded(child: aksiyonKart(aksiyonlar[0])), const SizedBox(width: 16), Expanded(child: aksiyonKart(aksiyonlar[1])), const SizedBox(width: 16), Expanded(child: aksiyonKart(aksiyonlar[2])), const SizedBox(width: 16), Expanded(child: aksiyonKart(aksiyonlar[3]))]),
+      ]),
+    ));
   }
-  Widget _buildCanliIlanlarSection({required bool isMobile, required bool isTablet}) {
-    return Padding(padding: EdgeInsets.symmetric(vertical: isMobile ? 20 : 40), child: Column(children: [Text("Canlı İlanlar", style: GoogleFonts.poppins(fontSize: isMobile ? 26 : 36, fontWeight: FontWeight.bold)), const SizedBox(height: 8), TextButton.icon(onPressed: _requestPreciseLocation, icon: const Icon(Icons.my_location, size: 18, color: Color(0xFFDC143C)), label: Text("Konumumu hassaslaştır", style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFFDC143C)))), const SizedBox(height: 16), _isLocationLoading ? const Center(child: CircularProgressIndicator()) : _lat == null || _lng == null ? const IlanAkisiSlider() : IlanAkisiSlider(ustaLat: _lat!, ustaLng: _lng!)]));
+  Widget _buildMarketVeOrtaklar(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
+    final hMargin = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
+    void goToHugMarket() => Navigator.push(context, MaterialPageRoute(builder: (_) => const HugMarketHomepage()));
+    final solAlan = Stack(fit: StackFit.expand, children: [
+      InkWell(onTap: goToHugMarket, child: Image.asset('assets/hug_market/hugmarket.webp', width: double.infinity, height: double.infinity, fit: BoxFit.fill, errorBuilder: (c, e, s) => const Center(child: Icon(Icons.image_not_supported_outlined, color: Colors.grey, size: 40)))),
+      Positioned(right: 20, top: 20, child: ElevatedButton(onPressed: goToHugMarket, style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC143C), padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0), child: Text('Marketi Keşfet  →', style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13)))),
+    ]);
+    final sagAlan = CozumOrtaklariSlider(onKategori: _goKategoriSlug, onReklam: goToHugMarket);
+    return Container(
+      margin: EdgeInsets.fromLTRB(hMargin, 0, hMargin, 24),
+      height: isMobile ? null : 320,
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFFE5E7EB), width: 1.5), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 20, offset: const Offset(0, 8))]),
+      clipBehavior: Clip.antiAlias,
+      child: isMobile
+          ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [SizedBox(height: 340, child: solAlan), SizedBox(height: 260, child: sagAlan)])
+          : Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(flex: 11, child: solAlan), Expanded(flex: 9, child: sagAlan)]),
+    );
+  }
+  Widget _buildCanliIlanlarSection({required bool isMobile, required bool isTablet, required bool isDesktop}) {
+    final hPad = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
+    return Padding(padding: EdgeInsets.symmetric(vertical: isMobile ? 20 : 36), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(padding: EdgeInsets.symmetric(horizontal: hPad), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Row(children: [Container(width: 4, height: 30, decoration: BoxDecoration(color: const Color(0xFFDC143C), borderRadius: BorderRadius.circular(2))), const SizedBox(width: 12), Text("Yeni Gelen İlanlar", style: GoogleFonts.poppins(fontSize: isMobile ? 22 : 30, fontWeight: FontWeight.w800, color: Colors.black87))]),
+        TextButton.icon(onPressed: _requestPreciseLocation, icon: const Icon(Icons.my_location, size: 17, color: Color(0xFFDC143C)), label: Text("Konumumu hassaslaştır", style: GoogleFonts.poppins(fontSize: 12.5, fontWeight: FontWeight.w700, color: const Color(0xFFDC143C)))),
+      ])),
+      const SizedBox(height: 20),
+      _isLocationLoading ? const Center(child: CircularProgressIndicator()) : _lat == null || _lng == null ? IlanAkisiSlider() : IlanAkisiSlider(ustaLat: _lat!, ustaLng: _lng!),
+    ]));
   }
   Widget _buildHugProjeIlanlariSection({required bool isMobile, required bool isTablet, required bool isDesktop}) {
     final hPad = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
-    return Container(color: const Color(0xFFFAF8F5), padding: EdgeInsets.symmetric(vertical: isMobile ? 24 : 48), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Padding(padding: EdgeInsets.symmetric(horizontal: hPad), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Row(children: [Container(width: 28, height: 1, color: const Color(0xFFC8A45D)), const SizedBox(width: 10), Text("HUG PROJE İLANLARI", style: GoogleFonts.poppins(fontSize: isMobile ? 20 : 28, fontWeight: FontWeight.bold, letterSpacing: -0.3))]), Row(children: [Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: const Color(0xFFC8A45D), borderRadius: BorderRadius.circular(4)), child: Text("YENİ", style: GoogleFonts.poppins(fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 1, color: const Color(0xFF0B0B0B)))), const SizedBox(width: 10), InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HugProHomePage())), child: Text("Tümünü Gör →", style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.bold, color: const Color(0xFFC8A45D))))])])), const SizedBox(height: 8), Padding(padding: EdgeInsets.symmetric(horizontal: hPad), child: Text("Büyük ölçekli projeler, teknik danışmanlık ve profesyonel çözümler", style: GoogleFonts.poppins(fontSize: 13, color: Colors.black54))), const SizedBox(height: 24), ScrollConfiguration(behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad}), child: const HugProjeIlanlari())]));
-  }
-  Widget _buildHizmetlerimizSection({required bool isMobile, required bool isTablet}) {
-    return Padding(padding: EdgeInsets.symmetric(vertical: isMobile ? 20 : 40), child: Column(children: [Text("Hizmetlerimiz", style: GoogleFonts.poppins(fontSize: isMobile ? 26 : 36, fontWeight: FontWeight.bold)), const SizedBox(height: 32), const HizmetlerSlider()]));
+    return Container(color: const Color(0xFF0B0B0B), padding: EdgeInsets.symmetric(vertical: isMobile ? 24 : 48), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Padding(padding: EdgeInsets.symmetric(horizontal: hPad), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Row(children: [Container(width: 28, height: 1, color: const Color(0xFFC8A45D)), const SizedBox(width: 10), Text("HUG PROJE İLANLARI", style: GoogleFonts.poppins(fontSize: isMobile ? 20 : 28, fontWeight: FontWeight.bold, letterSpacing: -0.3, color: Colors.white))]), Row(children: [Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: const Color(0xFFC8A45D), borderRadius: BorderRadius.circular(4)), child: Text("YENİ", style: GoogleFonts.poppins(fontSize: 8, fontWeight: FontWeight.bold, letterSpacing: 1, color: const Color(0xFF0B0B0B)))), const SizedBox(width: 10), InkWell(onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HugProHomePage())), child: Text("Tümünü Gör →", style: GoogleFonts.poppins(fontSize: 13, fontWeight: FontWeight.bold, color: const Color(0xFFC8A45D))))])])), const SizedBox(height: 8), Padding(padding: EdgeInsets.symmetric(horizontal: hPad), child: Text("Büyük ölçekli projeler, teknik danışmanlık ve profesyonel çözümler", style: GoogleFonts.poppins(fontSize: 13, color: Colors.white60))), const SizedBox(height: 24), ScrollConfiguration(behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad}), child: HugProjeIlanlari())]));
   }
   Widget _buildFooter(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
     final hPad = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
@@ -339,7 +379,7 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
     final content = isDesktop ? Row(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Expanded(flex: 3, child: firmaColumn), const SizedBox(width: 20), Expanded(flex: 3, child: odemeColumn), const SizedBox(width: 20), Expanded(flex: 2, child: sozlesmeColumn)]) : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [firmaColumn, const SizedBox(height: 20), odemeColumn, const SizedBox(height: 20), sozlesmeColumn]);
     return Container(width: double.infinity, color: const Color(0xFF1A1A1A), padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 32), child: Column(children: [content, const SizedBox(height: 24), const Divider(color: Color(0xFF444444)), const SizedBox(height: 16), Center(child: Text("© ${DateTime.now().year} $FIRMA_UNVANI. Tüm hakları saklıdır.", style: GoogleFonts.poppins(color: Colors.grey[600], fontSize: 12)))]));
   }
-  Widget _payImage(String path, {double height = 35}) { return Image.asset(path, height: height, errorBuilder: (c, e, s) => _buildLogoPlaceholder(path.split('/').last.split('.').first.toUpperCase())); }
+  Widget _payImage(String path, {double height = 35}) { return Image.asset(path, height: height, fit: BoxFit.contain, errorBuilder: (c, e, s) => _buildLogoPlaceholder(path.split('/').last.split('.').first.toUpperCase())); }
   Widget _buildLogoPlaceholder(String text) => Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4), decoration: BoxDecoration(color: Colors.grey[800], borderRadius: BorderRadius.circular(4)), child: Text(text, style: const TextStyle(color: Colors.white, fontSize: 10)));
   Widget _buildFooterLink(BuildContext context, String text, String documentId) => Padding(padding: const EdgeInsets.only(bottom: 4), child: InkWell(onTap: () => showSozlesmeDialog(context, documentId, text), child: Text(text, style: GoogleFonts.poppins(color: Colors.grey[400], fontSize: 12, decoration: TextDecoration.underline))));
   void _showSelectionDialog(BuildContext context, bool isRegister) {
@@ -353,11 +393,92 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
         ])));
   }
 }
-class _IconText extends StatelessWidget {
-  final IconData icon; final String title; const _IconText({required this.icon, required this.title});
-  @override Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, color: const Color(0xFFDC143C), size: 34), const SizedBox(width: 14), Text(title, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontWeight: FontWeight.w600, height: 1.3))]);
+
+class CozumOrtaklariSlider extends StatefulWidget {
+  final void Function(String slug) onKategori;
+  final VoidCallback onReklam;
+  const CozumOrtaklariSlider({super.key, required this.onKategori, required this.onReklam});
+  @override State<CozumOrtaklariSlider> createState() => _CozumOrtaklariSliderState();
 }
-class _Step extends StatelessWidget {
-  final String num, title, subtitle; const _Step({required this.num, required this.title, this.subtitle = ""});
-  @override Widget build(BuildContext context) => SizedBox(width: 200, child: Column(children: [CircleAvatar(radius: 32, backgroundColor: const Color(0xFFDC143C), child: Text(num, style: const TextStyle(fontSize: 26, color: Colors.white, fontWeight: FontWeight.bold))), const SizedBox(height: 16), Text(title, textAlign: TextAlign.center, style: GoogleFonts.poppins(fontSize: 18, fontWeight: FontWeight.w600)), if (subtitle.isNotEmpty) Text(subtitle, textAlign: TextAlign.center, style: const TextStyle(color: Colors.grey, fontSize: 14))]));
+
+class _CozumOrtaklariSliderState extends State<CozumOrtaklariSlider> {
+  int _sayfa = 0;
+  int _toplam = 1;
+  Timer? _timer;
+  final Set<String> _yuklenenler = {};
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted || _toplam < 2) return;
+      setState(() => _sayfa = (_sayfa + 1) % _toplam);
+    });
+  }
+  @override
+  void dispose() { _timer?.cancel(); super.dispose(); }
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(child: StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('hug_market_bannerlar').where('aktif', isEqualTo: true).snapshots(),
+      builder: (context, snap) {
+        final docs = <QueryDocumentSnapshot>[];
+        if (snap.hasData) {
+          docs.addAll(snap.data!.docs.where((doc) {
+            final d = doc.data() as Map<String, dynamic>;
+            final yer = (d['gosterimYeri'] ?? '').toString();
+            return yer.isEmpty || yer == 'ana_sayfa' || yer == 'ikisi';
+          }));
+          docs.sort((a, b) {
+            final da = a.data() as Map<String, dynamic>;
+            final db = b.data() as Map<String, dynamic>;
+            return (da['sira'] as num? ?? 999).toInt().compareTo((db['sira'] as num? ?? 999).toInt());
+          });
+          for (final doc in docs) {
+            final url = ((doc.data() as Map<String, dynamic>)['imageUrl'] ?? '').toString();
+            if (url.isNotEmpty && !_yuklenenler.contains(url)) {
+              _yuklenenler.add(url);
+              precacheImage(NetworkImage(url), context);
+            }
+          }
+        }
+        _toplam = docs.length + 1;
+        if (_sayfa >= _toplam) _sayfa = 0;
+        final i = _sayfa;
+        Widget icerik;
+        if (i == docs.length) {
+          icerik = InkWell(
+            key: const ValueKey('reklam'),
+            onTap: widget.onReklam,
+            child: Container(
+              width: double.infinity, height: double.infinity,
+              color: const Color(0xFF0B0B0B),
+              padding: const EdgeInsets.all(28),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text('ÇÖZÜM ORTAKLARIMIZ', style: GoogleFonts.poppins(fontSize: 11, letterSpacing: 2, fontWeight: FontWeight.w800, color: const Color(0xFFDC143C))),
+                const SizedBox(height: 10),
+                Text('Çözüm Ortağımız Olun', style: GoogleFonts.poppins(fontSize: 28, fontWeight: FontWeight.w900, color: Colors.white)),
+                const SizedBox(height: 8),
+                Text('Ürünlerinizi HUG Market üzerinden Türkiye geneline ulaştırın.', style: GoogleFonts.poppins(fontSize: 13, height: 1.5, color: Colors.white70)),
+                const SizedBox(height: 18),
+                Container(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12), decoration: BoxDecoration(color: const Color(0xFFDC143C), borderRadius: BorderRadius.circular(12)), child: Text('Hemen Başvur  →', style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13))),
+              ]),
+            ),
+          );
+        } else {
+          final d = docs[i].data() as Map<String, dynamic>;
+          final slug = (d['kategori'] ?? docs[i].id).toString();
+          icerik = InkWell(
+            key: ValueKey(docs[i].id),
+            onTap: () => widget.onKategori(slug),
+            child: Container(color: Colors.white, width: double.infinity, height: double.infinity, padding: const EdgeInsets.fromLTRB(32, 48, 32, 36), child: Image.network((d['imageUrl'] ?? '').toString(), width: double.infinity, height: double.infinity, fit: BoxFit.contain, alignment: Alignment.center, gaplessPlayback: true, errorBuilder: (c, e, s) => Center(child: Text((d['firma'] ?? '').toString(), style: GoogleFonts.poppins(fontSize: 14, fontWeight: FontWeight.w700))))),
+          );
+        }
+        return Stack(fit: StackFit.expand, children: [
+          AnimatedSwitcher(duration: const Duration(milliseconds: 600), switchInCurve: Curves.easeInOut, switchOutCurve: Curves.easeInOut, child: icerik),
+          Positioned(top: 14, left: 14, child: Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6), decoration: BoxDecoration(color: Colors.black.withOpacity(0.75), borderRadius: BorderRadius.circular(20)), child: Text('ÇÖZÜM ORTAKLARIMIZ', style: GoogleFonts.poppins(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w800, letterSpacing: 1)))),
+          Positioned(bottom: 14, left: 0, right: 0, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: List.generate(_toplam, (j) => GestureDetector(onTap: () => setState(() => _sayfa = j), child: Container(width: _sayfa == j ? 22 : 8, height: 8, margin: const EdgeInsets.symmetric(horizontal: 3), decoration: BoxDecoration(color: _sayfa == j ? const Color(0xFFDC143C) : Colors.black.withOpacity(0.25), borderRadius: BorderRadius.circular(4))))))),
+        ]);
+      },
+    ));
+  }
 }

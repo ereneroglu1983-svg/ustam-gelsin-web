@@ -178,3 +178,5 @@ flutter:
     - assets/
     - assets/data/komsu-ilceler.json
     - assets/hug_pro/
+    - assets/yeni_giris/
+    - assets/yeni_giris/proje_yayinla.webp

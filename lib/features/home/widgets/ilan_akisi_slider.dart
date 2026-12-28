@@ -43,7 +43,7 @@ class IlanAkisiSlider extends StatelessWidget {
           return ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(dragDevices: {PointerDeviceKind.touch}, scrollbars: false),
             child: SizedBox(
-              height: 260,
+              height: 256,
               child: ListView.builder(
                 scrollDirection: Axis.horizontal,
                 physics: const ClampingScrollPhysics(),
@@ -65,38 +65,74 @@ class IlanAkisiSlider extends StatelessWidget {
 
   Widget _ilanKarti(BuildContext context, IlanModel ilan) {
     final kategoriResim = _getKategoriResmi(ilan.kategori);
+    final detaylar = ilan.teknikDetaylar.values.where((e)=> e!=null && e.toString().isNotEmpty && e.toString()!="false").take(2).map((e)=> e.toString()).join('  •  ');
     return RepaintBoundary(
       child: GestureDetector(
         onTap: ()=> Navigator.push(context, MaterialPageRoute(builder: (_)=> const UstaAuthPage(role: "usta"))),
         child: Container(
           margin: const EdgeInsets.only(bottom:12, right: 12),
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.grey.withOpacity(0.2))),
-          child: Row(children:[
-            ClipRRect(borderRadius: BorderRadius.circular(8),
-              child: SizedBox(width:80, height:80,
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.10), blurRadius: 18, offset: const Offset(0, 8))]),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Stack(children:[
+              SizedBox(
+                width: double.infinity,
+                height: 240,
                 child: (ilan.resimler.isNotEmpty && ilan.resimler.first.isNotEmpty)
-                    ? CachedNetworkImage(imageUrl: ilan.resimler.first, fit: BoxFit.cover, memCacheWidth: 200, memCacheHeight: 200,
-                    errorWidget: (_,__,___)=> kategoriResim!=null? Image.asset(kategoriResim, fit:BoxFit.cover) : Container(color:Colors.grey[200], child: const Icon(Icons.build)))
-                    : (kategoriResim!=null? Image.asset(kategoriResim, fit:BoxFit.cover, cacheWidth: 200) : Container(color:Colors.grey[200], child: const Icon(Icons.build))),
+                    ? CachedNetworkImage(imageUrl: ilan.resimler.first, fit: BoxFit.cover, memCacheWidth: 760,
+                    errorWidget: (_,__,___)=> kategoriResim!=null? Image.asset(kategoriResim, fit:BoxFit.cover) : Container(color: const Color(0xFF111111), child: const Icon(Icons.build, color: Colors.white24, size: 40)))
+                    : (kategoriResim!=null? Image.asset(kategoriResim, fit:BoxFit.cover) : Container(color: const Color(0xFF111111), child: const Icon(Icons.build, color: Colors.white24, size: 40))),
               ),
-            ),
-            const SizedBox(width:12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
-              // FutureBuilder SİLDİM - her kartta Firestore read yapıyordu, lag sebebi oydu
-              Text("${ilan.kategori} - ${ilan.sehirIlceMetni??''}", style: const TextStyle(fontWeight:FontWeight.bold, fontSize:13), maxLines:1, overflow:TextOverflow.ellipsis),
-              const SizedBox(height:4),
-              Row(children:[const Icon(Icons.location_on, size:12, color:Colors.red), const SizedBox(width:6), Expanded(child: Text(ilan.sehirIlceMetni??"Konum yok", style: const TextStyle(fontSize:11, color:Colors.grey), maxLines:1))]),
-              const SizedBox(height:6),
-              if (ilan.teknikDetaylar.isNotEmpty)
-                Wrap(spacing:4, children: ilan.teknikDetaylar.values.where((e)=> e!=null && e.toString().isNotEmpty && e.toString()!="false").take(3).map((e)=> Container(padding: const EdgeInsets.symmetric(horizontal:6, vertical:2), decoration: BoxDecoration(color: Colors.grey.withOpacity(0.1), borderRadius: BorderRadius.circular(4)), child: Text(e.toString(), style: const TextStyle(fontSize:10, color:Colors.black54)))).toList()),
-            ])),
-            Column(children:[
-              ElevatedButton(onPressed: ()=> Navigator.push(context, MaterialPageRoute(builder: (_)=> const UstaAuthPage(role: "usta"))), style: ElevatedButton.styleFrom(backgroundColor: Colors.red, padding: const EdgeInsets.symmetric(horizontal:12)), child: const Text("Teklif Ver", style: TextStyle(fontSize:11, color:Colors.white))),
-              const SizedBox(height:4),
-              Text("${ilan.teklifSayisi} Teklif", style: const TextStyle(fontSize:10, color:Colors.grey)),
-            ])
-          ]),
+              Positioned(
+                top: 12,
+                right: 12,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(color: Colors.black.withOpacity(0.65), borderRadius: BorderRadius.circular(20)),
+                  child: Text("${ilan.teklifSayisi} Teklif", style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)),
+                ),
+              ),
+              Positioned(
+                left: 0, right: 0, bottom: 0,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(16, 40, 16, 14),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Colors.black.withOpacity(0.88)],
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children:[
+                        Container(width: 28, height: 2, color: const Color(0xFFDC143C)),
+                        const SizedBox(height: 8),
+                        Text(ilan.kategori, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 17), maxLines:1, overflow:TextOverflow.ellipsis),
+                        const SizedBox(height: 4),
+                        Row(children:[
+                          const Icon(Icons.location_on, size: 13, color: Color(0xFFDC143C)),
+                          const SizedBox(width: 4),
+                          Flexible(child: Text(ilan.sehirIlceMetni??"Konum yok", style: TextStyle(fontSize: 11.5, color: Colors.white.withOpacity(0.88)), maxLines:1, overflow:TextOverflow.ellipsis)),
+                        ]),
+                        if (detaylar.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(detaylar, style: TextStyle(fontSize: 10.5, color: Colors.white.withOpacity(0.65)), maxLines:1, overflow:TextOverflow.ellipsis),
+                        ],
+                      ])),
+                      const SizedBox(width: 12),
+                      ElevatedButton(
+                        onPressed: ()=> Navigator.push(context, MaterialPageRoute(builder: (_)=> const UstaAuthPage(role: "usta"))),
+                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFDC143C), padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)), elevation: 0),
+                        child: const Text("Teklif Ver", style: TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w800)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ]),
+          ),
         ),
       ),
     );

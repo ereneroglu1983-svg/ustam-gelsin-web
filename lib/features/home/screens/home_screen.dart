@@ -671,7 +671,7 @@ class _HomeScreenState extends State<HomeScreen> {
             onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HugMarketAppHomepage())),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(14),
-              child: Image.asset('assets/hug_market/hugmarket.png', width: double.infinity, fit: BoxFit.contain),
+              child: Image.asset('assets/hug_market/hugmarket.webp', width: double.infinity, fit: BoxFit.contain),
             ),
           ),
           const SizedBox(height: 20),

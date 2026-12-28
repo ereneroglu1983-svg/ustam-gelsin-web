@@ -283,7 +283,7 @@ class _ReklamBoardSliderState extends State<ReklamBoardSlider>
         borderRadius: BorderRadius.circular(16),
       ),
       child: Image.asset(
-        'assets/hug_market/hugmarket.png',
+        'assets/hug_market/hugmarket.webp',
         fit: BoxFit.contain,
       ),
     );
