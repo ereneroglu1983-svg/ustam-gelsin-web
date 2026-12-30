@@ -1,12 +1,13 @@
 // lib/features/usta/screens/usta_profil_sayfasi.dart - FINAL KESIN COZUM
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'dart:async';
-import 'dart:io';
-import 'package:image_picker/image_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:go_router/go_router.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:ustam_gelsin/core/services/auth_service.dart';
 import 'package:ustam_gelsin/core/services/ad_service.dart';
 import 'package:ustam_gelsin/core/services/wallet_service.dart';
@@ -15,11 +16,13 @@ import 'package:ustam_gelsin/core/services/profile_image_service.dart';
 import 'package:ustam_gelsin/core/services/acil_is_yonetim_servisi.dart';
 import 'package:ustam_gelsin/core/services/notification_service.dart';
 import '../../home/screens/home_screen.dart';
+import '../../home/screens/web_home_screen.dart';
 import 'package:ustam_gelsin/features/usta/screens/yeni_is_firsatlari_sayfasi.dart';
 import 'package:ustam_gelsin/features/usta/screens/acil_ilanlar.dart';
 import 'package:ustam_gelsin/features/usta/screens/usta_tekliflerim_sayfasi.dart';
 import 'package:ustam_gelsin/features/usta/screens/usta_ilan_detay_sayfasi.dart';
 import 'package:ustam_gelsin/features/usta/screens/profil_bilgilerim.dart';
+import 'package:ustam_gelsin/features/usta/screens/usta_web_sayfam.dart';
 import 'package:ustam_gelsin/features/chat/screens/mesajlarim_sayfasi.dart';
 import 'package:ustam_gelsin/features/usta/screens/usta_acil_is_detay_sayfasi.dart';
 import 'package:ustam_gelsin/features/usta/screens/usta_cuzdanim.dart';
@@ -41,12 +44,14 @@ class _UstaProfilSayfasiState extends State<UstaProfilSayfasi> {
   final NotificationService _notificationService = NotificationService();
 
   StreamSubscription? _cagriSubscription;
+  bool _fotoYukleniyor = false;
 
   // GARANTI HOME - MUSTERI ILE AYNI FIX - GERI TUŞU = HOME PAGE DARTI, ÇIKIŞ = HOME PAGE DARTI
   // /home yoluna gitmiyor, direkt HomeScreen dosyasini aciyor, arkadaki her seyi siliyor
+  // BILGISAYARDA WEB HOME, TELEFONDA APP HOME - ikisinde de geri gidilir
   void _homeSayfasinaGit() {
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const HomeScreen()),
+      MaterialPageRoute(builder: (_) => kIsWeb ? const WebHomeScreen() : const HomeScreen()),
           (route) => false,
     );
     // DEFTERI DUZELT - Ekranda HomeScreen acildi ama defterde hala profil yaziyordu.
@@ -136,13 +141,28 @@ class _UstaProfilSayfasiState extends State<UstaProfilSayfasi> {
     return "${formatter.format(price).replaceAll(',', '.')} TL";
   }
 
+  // Profil fotosu: R2'ye yuklenir, yolu + adresi users kaydina yazilir
   void _resimGuncelle(String uid) async {
-    File? secilenDosya = await _imageService.resimSec(ImageSource.gallery);
-    if (secilenDosya!= null) {
-      String? downloadUrl = await _imageService.resimYukle(secilenDosya);
-      if (downloadUrl!= null) {
-        await FirebaseFirestore.instance.collection('users').doc(uid).update({'photoUrl': downloadUrl});
-      }
+    if (_fotoYukleniyor) return;
+    try {
+      final yol = await _imageService.secVeProfilYukle();
+      if (yol == null) return; // vazgecti
+      if (mounted) setState(() => _fotoYukleniyor = true);
+      await FirebaseFirestore.instance.collection('users').doc(uid).set({
+        'photoPath': yol,
+        'photoUrl': ProfileImageService.urlCevir(yol),
+      }, SetOptions(merge: true));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Profil fotoğrafınız güncellendi."), backgroundColor: Color(0xFF2DB34A), behavior: SnackBarBehavior.floating),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Fotoğraf yüklenemedi: $e"), backgroundColor: Colors.red, behavior: SnackBarBehavior.floating),
+      );
+    } finally {
+      if (mounted) setState(() => _fotoYukleniyor = false);
     }
   }
 
@@ -290,6 +310,7 @@ class _UstaProfilSayfasiState extends State<UstaProfilSayfasi> {
               : (userData?['name']?? "İsimsiz Usta");
 
           String? photoUrl = userData?['photoUrl'];
+          String? webUrl = userData?['webUrl'];
           bool is724Active = userData?['is724Active']?? false;
           bool ustalikiBelgesiVar = userData?['ustalikBelgesiVarMi']?? false;
 
@@ -299,69 +320,232 @@ class _UstaProfilSayfasiState extends State<UstaProfilSayfasi> {
           return SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.only(bottom: 80),
-            child: Column(
-              children: [
-                _buildProfileCardWithWallet(user.uid, ustaAdi, photoUrl, rating, ratingCount, is724Active, ustalikiBelgesiVar),
-                _buildUstaMesajBildirimHanesi(user.uid),
-                _buildStatsRow(user.uid, rating),
-                _buildIsDurumOzeti(user.uid),
-                const SizedBox(height: 20),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: Column(
-                    children: [
-                      StreamBuilder<QuerySnapshot>(
-                        stream: FirebaseFirestore.instance
-                            .collection('acil_cagri')
-                            .where('secilenUstaId', isEqualTo: user.uid)
-                            .where('durum', isEqualTo: 'atandi')
-                            .snapshots(),
-                        builder: (context, snapshot) {
-                          if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
-                            return GestureDetector(
-                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UstaAcilIsDetaySayfasi())),
+            // BILGISAYARDA ORTALA - icerik en fazla 900px, telefonda zaten dar oldugu icin degismez
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 900),
+                child: Column(
+                  children: [
+                    _buildProfileCardWithWallet(user.uid, ustaAdi, photoUrl, rating, ratingCount, is724Active, ustalikiBelgesiVar),
+                    _buildWebSayfamBandi(user.uid, ustaAdi, webUrl),
+                    _buildUstaMesajBildirimHanesi(user.uid),
+                    _buildStatsRow(user.uid, rating),
+                    _buildIsDurumOzeti(user.uid),
+                    const SizedBox(height: 20),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        children: [
+                          StreamBuilder<QuerySnapshot>(
+                            stream: FirebaseFirestore.instance
+                                .collection('acil_cagri')
+                                .where('secilenUstaId', isEqualTo: user.uid)
+                                .where('durum', isEqualTo: 'atandi')
+                                .snapshots(),
+                            builder: (context, snapshot) {
+                              if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+                                return GestureDetector(
+                                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UstaAcilIsDetaySayfasi())),
+                                  child: Container(
+                                    margin: const EdgeInsets.only(bottom: 12),
+                                    padding: const EdgeInsets.all(16),
+                                    width: double.infinity,
+                                    decoration: BoxDecoration(color: Colors.green.shade700, borderRadius: BorderRadius.circular(12)),
+                                    child: const Center(child: Text("DEVAM EDEN ACİL İŞLERİM", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15))),
+                                  ),
+                                );
+                              }
+                              return const SizedBox.shrink();
+                            },
+                          ),
+
+                          if (is724Active)
+                            GestureDetector(
+                              onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => AcilIlanlarSayfasi())),
                               child: Container(
                                 margin: const EdgeInsets.only(bottom: 12),
                                 padding: const EdgeInsets.all(16),
                                 width: double.infinity,
-                                decoration: BoxDecoration(color: Colors.green.shade700, borderRadius: BorderRadius.circular(12)),
-                                child: const Center(child: Text("DEVAM EDEN ACİL İŞLERİM", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15))),
+                                decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
+                                child: const Center(child: Text("7/24 ACİL USTA İLANLARI", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15))),
                               ),
-                            );
-                          }
-                          return const SizedBox.shrink();
-                        },
+                            ),
+
+                          _menuItem(icon: Icons.explore_outlined, baslik: "Yeni İş Fırsatları", altBaslik: "Bölgendeki yeni ilanlara teklif ver", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const YeniIsFirsatlariSayfasi()))),
+                          _menuItem(icon: Icons.assignment_turned_in_outlined, baslik: "Teklif ve İş Yönetimi", altBaslik: "Tekliflerini takip et, devam eden ve tamamlanan işlerini yönet", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const UstaTekliflerimSayfasi()))),
+                          _menuItem(icon: Icons.shopping_bag_outlined, baslik: "Siparişlerim", altBaslik: "HUG Market siparişlerini takip et", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SiparisTakipSayfasi()))),
+                          _menuItem(icon: Icons.account_balance_wallet_outlined, baslik: "Cüzdanım", altBaslik: "Bakiye yükle ve işlem geçmişini gör", onTap: () => _cuzdanSayfasiniAc(context, user.uid)),
+                          _menuItem(icon: Icons.manage_accounts_outlined, baslik: "Profil Bilgilerim", altBaslik: "Kişisel bilgilerini düzenle", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfilBilgilerim()))),
+                        ],
                       ),
-
-                      if (is724Active)
-                        GestureDetector(
-                          onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => AcilIlanlarSayfasi())),
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 12),
-                            padding: const EdgeInsets.all(16),
-                            width: double.infinity,
-                            decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(12)),
-                            child: const Center(child: Text("7/24 ACİL USTA İLANLARI", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15))),
-                          ),
-                        ),
-
-                      _menuItem(icon: Icons.explore_outlined, baslik: "Yeni İş Fırsatları", altBaslik: "Bölgendeki yeni ilanlara teklif ver", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const YeniIsFirsatlariSayfasi()))),
-                      _menuItem(icon: Icons.assignment_turned_in_outlined, baslik: "Teklif ve İş Yönetimi", altBaslik: "Tekliflerini takip et, devam eden ve tamamlanan işlerini yönet", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const UstaTekliflerimSayfasi()))),
-                      _menuItem(icon: Icons.shopping_bag_outlined, baslik: "Siparişlerim", altBaslik: "HUG Market siparişlerini takip et", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const SiparisTakipSayfasi()))),
-                      _menuItem(icon: Icons.account_balance_wallet_outlined, baslik: "Cüzdanım", altBaslik: "Bakiye yükle ve işlem geçmişini gör", onTap: () => _cuzdanSayfasiniAc(context, user.uid)),
-                      _menuItem(icon: Icons.manage_accounts_outlined, baslik: "Profil Bilgilerim", altBaslik: "Kişisel bilgilerini düzenle", onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const ProfilBilgilerim()))),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(height: 30),
+                    _buildLogoutButton(),
+                    const SizedBox(height: 12),
+                    _buildDeleteAccountButton(),
+                    const SizedBox(height: 20),
+                  ],
                 ),
-                const SizedBox(height: 30),
-                _buildLogoutButton(),
-                const SizedBox(height: 12),
-                _buildDeleteAccountButton(),
-                const SizedBox(height: 20),
-              ],
+              ),
             ),
           );
         },
+      ),
+    );
+  }
+
+  // --- WEB SAYFAM BANDI - USTAYA OZEL SAYFA ---
+  // webUrl, giris yapan ustanin ID'siyle users kaydindan cekilir.
+  // Kaydin belge adi ID'den farkli olsa bile uid alanindan bulunur.
+  Widget _buildWebSayfamBandi(String uid, String ustaAdi, String? webUrl) {
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance
+          .collection('users')
+          .where('uid', isEqualTo: uid)
+          .limit(1)
+          .snapshots(),
+      builder: (context, snapshot) {
+        String? bulunanWebUrl = webUrl;
+        if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
+          final data = snapshot.data!.docs.first.data() as Map<String, dynamic>;
+          final String? kayitWebUrl = data['webUrl']?.toString();
+          final String? kayitWebSlug = data['webSlug']?.toString();
+          if (kayitWebUrl != null && kayitWebUrl.trim().isNotEmpty) {
+            bulunanWebUrl = kayitWebUrl.trim();
+          } else if (kayitWebSlug != null && kayitWebSlug.trim().isNotEmpty) {
+            bulunanWebUrl = 'https://hemenustamgelsin.com/usta/${kayitWebSlug.trim()}/';
+          }
+        }
+        return _webSayfamBandiIcerik(ustaAdi, bulunanWebUrl);
+      },
+    );
+  }
+
+  Widget _webSayfamBandiIcerik(String ustaAdi, String? webUrl) {
+    final bool hazir = webUrl != null && webUrl.trim().isNotEmpty;
+    final String gosterim = hazir ? webUrl.replaceAll('https://', '').replaceAll('http://', '') : '';
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1A1A1A), Color(0xFF2B0A0D), Color(0xFF4A0E14)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 16, offset: const Offset(0, 6))],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: const Color(0xFFE30613), borderRadius: BorderRadius.circular(12)),
+                child: const Icon(Icons.language, color: Colors.white, size: 22),
+              ),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text("Size Özel Web Sayfanız", style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+                    SizedBox(height: 2),
+                    Text("Müşterileriniz sizi bu adresten bulur, işlerinizi buradan görür.", style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.35)),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.white.withOpacity(0.18)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.link, color: Color(0xFFFF5252), size: 18),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: SelectableText(
+                    hazir ? gosterim : "Web sayfanız hazırlanıyor, kısa süre içinde burada görünecek.",
+                    style: TextStyle(color: hazir ? Colors.white : Colors.white60, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              Expanded(
+                child: ElevatedButton.icon(
+                  onPressed: hazir
+                      ? () => Share.share("$ustaAdi - Web sayfam: $webUrl", subject: "$ustaAdi Web Sayfası")
+                      : null,
+                  icon: const Icon(Icons.share, size: 18),
+                  label: const Text("Paylaş", style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFFE30613),
+                    foregroundColor: Colors.white,
+                    disabledBackgroundColor: Colors.white24,
+                    disabledForegroundColor: Colors.white54,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    elevation: 0,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: hazir
+                      ? () async {
+                    await Clipboard.setData(ClipboardData(text: webUrl));
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text("Link kopyalandı. İstediğiniz yere yapıştırabilirsiniz."), backgroundColor: Color(0xFF2DB34A), behavior: SnackBarBehavior.floating),
+                    );
+                  }
+                      : null,
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text("Linki Kopyala", style: TextStyle(fontWeight: FontWeight.bold)),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    disabledForegroundColor: Colors.white38,
+                    side: BorderSide(color: hazir ? Colors.white54 : Colors.white24),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: ElevatedButton.icon(
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UstaWebSayfam())),
+              icon: const Icon(Icons.edit_note, size: 20),
+              label: const Text("Web Sayfamı Düzenle", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.white,
+                foregroundColor: Colors.black,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                elevation: 0,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -479,6 +663,7 @@ class _UstaProfilSayfasiState extends State<UstaProfilSayfasi> {
   }
 
   Widget _buildProfileCard(String uid, String ad, String? photoUrl, double bakiye, double rating, int count, bool is724Active, bool ustalikiBelgesiVar) {
+    final String fotoAdres = ProfileImageService.urlCevir(photoUrl);
     return Container(
       width: double.infinity,
       margin: const EdgeInsets.all(16),
@@ -488,23 +673,51 @@ class _UstaProfilSayfasiState extends State<UstaProfilSayfasi> {
         children: [
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // KARE PROFIL FOTOSU - alana gore olceklenir, kirpilmaz
               GestureDetector(
                 onTap: () => _resimGuncelle(uid),
                 child: Stack(
                   children: [
-                    CircleAvatar(
-                      radius: 35,
-                      backgroundColor: Colors.grey.shade200,
-                      backgroundImage: photoUrl!= null? NetworkImage(photoUrl) : null,
-                      child: photoUrl == null? const Icon(Icons.person, size: 40, color: Colors.grey) : null,
+                    Container(
+                      width: 96,
+                      height: 96,
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade100,
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(color: Colors.grey.shade300),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(17),
+                        child: _fotoYukleniyor
+                            ? const Center(child: CircularProgressIndicator(color: Color(0xFFE30613)))
+                            : fotoAdres.isNotEmpty
+                            ? Image.network(
+                          fotoAdres,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) => const Icon(Icons.person, size: 48, color: Colors.grey),
+                        )
+                            : const Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.add_a_photo_outlined, size: 34, color: Colors.grey),
+                            SizedBox(height: 6),
+                            Text("Fotoğraf Ekle", style: TextStyle(fontSize: 10, color: Colors.grey, fontWeight: FontWeight.w600)),
+                          ],
+                        ),
+                      ),
                     ),
                     Positioned(
-                      bottom: 0, right: 0,
+                      bottom: -2, right: -2,
                       child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle),
-                        child: const Icon(Icons.camera_alt, color: Color(0xFFE30613), size: 16),
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE30613),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: const Icon(Icons.camera_alt, color: Colors.white, size: 15),
                       ),
                     ),
                   ],

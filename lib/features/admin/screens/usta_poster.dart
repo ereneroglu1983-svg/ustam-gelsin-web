@@ -26,9 +26,11 @@ class _UstaPosterScreenState extends State<UstaPosterScreen> {
   XFile? secilenResim;
   bool yukleniyor = false;
   bool idSorgulaniyor = false;
+  bool linkBasiliyor = false;
 
   String? duzenlenenDocId;
   String? mevcutImagePath;
+  String? mevcutSlug;
 
   dynamic _sehirler;
   dynamic _ilceler;
@@ -81,6 +83,73 @@ class _UstaPosterScreenState extends State<UstaPosterScreen> {
       }
     }
     return id.toString();
+  }
+
+  // Web slug temizligi: slugify'in ue/oe/ae ciktisini Turkce slug'a cevirir
+  String _temizSlug(String slug) {
+    var s = slug
+        .replaceAll('ue', 'u')
+        .replaceAll('oe', 'o')
+        .replaceAll('ae', 'a');
+    s = s.replaceAll(RegExp(r'-+'), '-');
+    return s.replaceAll(RegExp(r'^-+|-+$'), '');
+  }
+
+  // ESKI USTALARA TOPLU WEB LINKI BAS - tek seferlik
+  // karisik_slider'daki aktif posterlerin slug'ini alir,
+  // ustanin kendi users/{ustaRefId} kaydina webSlug + webUrl yazar.
+  // Poster kaydinin kendisinde webSlug/webUrl yoksa onu da tamamlar.
+  Future<void> eskiUstalaraWebLinkiBas() async {
+    final onay = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Eski ustalara web linki bas'),
+        content: const Text('Aktif bütün posterler taranacak, her ustanın kendi kaydına web sayfası linki yazılacak. Devam edelim mi?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Bas')),
+        ],
+      ),
+    );
+    if (onay != true) return;
+
+    setState(() => linkBasiliyor = true);
+    int basilan = 0;
+    int atlanan = 0;
+    try {
+      final snap = await FirebaseFirestore.instance.collection('karisik_slider').get();
+      for (final doc in snap.docs) {
+        final data = doc.data();
+        if (data['aktif'] != true) { atlanan++; continue; }
+        final slug = (data['slug'] ?? '').toString().trim();
+        final ustaUid = (data['ustaRefId'] ?? '').toString().trim();
+        if (slug.isEmpty || ustaUid.isEmpty) { atlanan++; continue; }
+        final webSlug = _temizSlug(slug);
+        final webUrl = 'https://hemenustamgelsin.com/usta/$webSlug/';
+        await FirebaseFirestore.instance.collection('users').doc(ustaUid).set({
+          'webSlug': webSlug,
+          'webUrl': webUrl,
+        }, SetOptions(merge: true));
+        if (data['webSlug'] == null || data['webUrl'] == null) {
+          await doc.reference.set({
+            'webSlug': webSlug,
+            'webUrl': webUrl,
+          }, SetOptions(merge: true));
+        }
+        basilan++;
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('BİTTİ: $basilan ustaya web linki basıldı, $atlanan atlandı'), duration: const Duration(seconds: 6)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Hata: $e - $basilan basılmıştı'), duration: const Duration(seconds: 6)),
+      );
+    } finally {
+      if (mounted) setState(() => linkBasiliyor = false);
+    }
   }
 
   Minio _minioClient() {
@@ -150,13 +219,19 @@ class _UstaPosterScreenState extends State<UstaPosterScreen> {
     }
     setState(() => yukleniyor = true);
     try {
-      final slug = slugify(adController.text.trim(), lowercase: true, delimiter: '-');
+      // Duzenleme modunda slug sabit kalir, cift kayit acilmaz
+      final slug = mevcutSlug ?? slugify(adController.text.trim(), lowercase: true, delimiter: '-');
+      final webSlug = _temizSlug(slug);
+      final webUrl = 'https://hemenustamgelsin.com/usta/$webSlug/';
       final ts = DateTime.now().millisecondsSinceEpoch;
       final imagePath = await resimYukle(slug, ts);
       final docId = duzenlenenDocId ?? slug;
+      final ustaUid = aktifUstaDocId ?? idController.text.trim();
       final data = {
         'baslik': adController.text.trim(),
         'slug': slug,
+        'webSlug': webSlug,
+        'webUrl': webUrl,
         'imagePath': imagePath,
         'il': ilController.text.trim().toLowerCase(),
         'ilce': ilceController.text.trim().toLowerCase(),
@@ -168,11 +243,18 @@ class _UstaPosterScreenState extends State<UstaPosterScreen> {
         'tarih': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
         'aktif': true,
-        'ustaRefId': aktifUstaDocId ?? idController.text.trim(),
+        'ustaRefId': ustaUid,
       };
       await FirebaseFirestore.instance.collection('karisik_slider').doc(docId).set(data, SetOptions(merge: true));
+      // Web sayfasi bilgisini ustanin kendi kaydina da yaz, profil oradan gosterecek
+      if (ustaUid.isNotEmpty) {
+        await FirebaseFirestore.instance.collection('users').doc(ustaUid).set({
+          'webSlug': webSlug,
+          'webUrl': webUrl,
+        }, SetOptions(merge: true));
+      }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(duzenlenenDocId == null ? 'YAYINDA: $slug OK' : 'GÜNCELLENDİ: $slug')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(duzenlenenDocId == null ? 'YAYINDA: $webUrl' : 'GÜNCELLENDİ: $webUrl')));
       temizleForm();
     } catch (e) {
       if (!mounted) return;
@@ -192,6 +274,7 @@ class _UstaPosterScreenState extends State<UstaPosterScreen> {
       secilenResim = null;
       duzenlenenDocId = null;
       mevcutImagePath = null;
+      mevcutSlug = null;
       aktifUstaDocId = null;
     });
   }
@@ -200,6 +283,7 @@ class _UstaPosterScreenState extends State<UstaPosterScreen> {
     final data = doc.data() as Map<String, dynamic>;
     setState(() {
       duzenlenenDocId = doc.id;
+      mevcutSlug = data['slug'] ?? doc.id;
       aktifUstaDocId = data['ustaRefId'];
       idController.text = data['ustaRefId'] ?? "";
       adController.text = data['baslik'] ?? '';
@@ -413,6 +497,24 @@ class _UstaPosterScreenState extends State<UstaPosterScreen> {
             )
           ]
         ]),
+        const SizedBox(height: 16),
+        const Divider(color: Color(0xFFDDDDDD)),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: double.infinity,
+          child: linkBasiliyor
+              ? const Center(child: CircularProgressIndicator(color: Color(0xFFE30613)))
+              : ElevatedButton.icon(
+            onPressed: eskiUstalaraWebLinkiBas,
+            icon: const Icon(Icons.link, color: Colors.white),
+            label: const Text('ESKİ USTALARA WEB LİNKİ BAS', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFE30613), foregroundColor: Colors.white, minimumSize: const Size(double.infinity, 50), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Text('Tek seferlik: aktif posterlerin linkini ustaların kendi kaydına yazar, bantta "hazırlanıyor" kalmaz.',
+            style: TextStyle(fontSize: 11, color: Colors.black87, fontWeight: FontWeight.w500)),
       ],
     );
   }

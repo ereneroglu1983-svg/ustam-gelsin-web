@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:geolocator/geolocator.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:ustam_gelsin/core/services/auth_service.dart';
 import 'package:ustam_gelsin/web_dosyalari/musteri_kayit_ekrani.dart';
 import 'package:ustam_gelsin/web_dosyalari/usta_kayit_ekrani.dart';
@@ -15,6 +17,7 @@ import 'package:ustam_gelsin/web_dosyalari/musteri_giris_ekrani.dart';
 import 'package:ustam_gelsin/web_dosyalari/usta_giris_ekrani.dart';
 import 'package:ustam_gelsin/web_dosyalari/pro_islemleri_web.dart';
 import 'package:ustam_gelsin/features/usta/screens/usta_profil_sayfasi.dart';
+import 'package:ustam_gelsin/features/usta/screens/usta_web_sayfam.dart';
 import 'package:ustam_gelsin/features/musteri/screens/musteri_profil_sayfasi.dart';
 import 'package:ustam_gelsin/features/home/widgets/ilan_akisi_slider.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -82,6 +85,7 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
   bool _isAdminCached = false;
   String? _userRole;
   String? _userName;
+  String? _webUrl;
   static const String FIRMA_UNVANI = "Hemen Ustam Gelsin";
   static const String FIRMA_ADRES = "Sağlık Mh. Kurudere Cd. No:76/9 Salihli - MANİSA";
   static const String FIRMA_TELEFON = "0532 163 59 66";
@@ -94,7 +98,7 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
     super.initState();
     FirebaseAuth.instance.authStateChanges().listen((user) async {
       if (mounted) setState(() => _currentUser = user);
-      if (user != null) { _checkAdminStatus(); _loadUserInfo(user); } else { if (mounted) setState(() { _isAdminCached = false; _userRole = null; _userName = null; }); }
+      if (user != null) { _checkAdminStatus(); _loadUserInfo(user); } else { if (mounted) setState(() { _isAdminCached = false; _userRole = null; _userName = null; _webUrl = null; }); }
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _initializeLocation());
   }
@@ -102,14 +106,16 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
   Future<void> _loadUserInfo(User user) async {
     String? role = await _authService.getUserRole();
     String? name = user.displayName;
-    if (name == null || name.trim().isEmpty) {
-      try {
-        final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
-        final d = doc.data();
-        if (d != null) name = (d['adSoyad'] ?? d['displayName'] ?? d['name'] ?? d['ad'] ?? d['fullName'])?.toString();
-      } catch (_) {}
-    }
-    if (mounted) setState(() { _userRole = role; _userName = name; });
+    String? webUrl;
+    try {
+      final doc = await FirebaseFirestore.instance.collection('users').doc(user.uid).get();
+      final d = doc.data();
+      if (d != null) {
+        if (name == null || name.trim().isEmpty) name = (d['adSoyad'] ?? d['displayName'] ?? d['name'] ?? d['ad'] ?? d['fullName'])?.toString();
+        webUrl = d['webUrl']?.toString();
+      }
+    } catch (_) {}
+    if (mounted) setState(() { _userRole = role; _userName = name; _webUrl = webUrl; });
   }
   Future<void> _initializeLocation() async => await _determinePositionFromIP();
   Future<void> _determinePositionFromIP() async {
@@ -335,8 +341,76 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
         isMobile
             ? Wrap(spacing: 14, runSpacing: 14, children: aksiyonlar.map((a) => SizedBox(width: (MediaQuery.of(context).size.width - hPad * 2 - 50) / 2, child: aksiyonKart(a))).toList())
             : Row(children: [Expanded(child: aksiyonKart(aksiyonlar[0])), const SizedBox(width: 16), Expanded(child: aksiyonKart(aksiyonlar[1])), const SizedBox(width: 16), Expanded(child: aksiyonKart(aksiyonlar[2])), const SizedBox(width: 16), Expanded(child: aksiyonKart(aksiyonlar[3]))]),
+        if (isUsta) const SizedBox(height: 20),
+        if (isUsta) _buildWebSayfamBandi(context, ad, isMobile: isMobile),
       ]),
     ));
+  }
+  // --- WEB SAYFAM BANDI - SADECE USTA PANELINDE, 4 KUTUNUN ALTINDA ---
+  Widget _buildWebSayfamBandi(BuildContext context, String ustaAdi, {required bool isMobile}) {
+    final bool hazir = _webUrl != null && _webUrl!.trim().isNotEmpty;
+    final String gosterim = hazir ? _webUrl!.replaceAll('https://', '').replaceAll('http://', '') : '';
+    final paylasButonu = ElevatedButton.icon(
+      onPressed: hazir ? () => Share.share("$ustaAdi - Web sayfam: $_webUrl", subject: "$ustaAdi Web Sayfası") : null,
+      icon: const Icon(Icons.share, size: 18),
+      label: const Text("Paylaş", style: TextStyle(fontWeight: FontWeight.bold)),
+      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFE30613), foregroundColor: Colors.white, disabledBackgroundColor: Colors.white24, disabledForegroundColor: Colors.white54, padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
+    );
+    final kopyalaButonu = OutlinedButton.icon(
+      onPressed: hazir ? () async {
+        await Clipboard.setData(ClipboardData(text: _webUrl!));
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Link kopyalandı. İstediğiniz yere yapıştırabilirsiniz."), backgroundColor: Color(0xFF2DB34A), behavior: SnackBarBehavior.floating));
+      } : null,
+      icon: const Icon(Icons.copy, size: 18),
+      label: const Text("Linki Kopyala", style: TextStyle(fontWeight: FontWeight.bold)),
+      style: OutlinedButton.styleFrom(foregroundColor: Colors.white, disabledForegroundColor: Colors.white38, side: BorderSide(color: hazir ? Colors.white54 : Colors.white24), padding: const EdgeInsets.symmetric(vertical: 13), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+    );
+    final duzenleButonu = ElevatedButton.icon(
+      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const UstaWebSayfam())),
+      icon: const Icon(Icons.edit_note, size: 20),
+      label: const Text("Web Sayfamı Düzenle", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+      style: ElevatedButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, padding: const EdgeInsets.symmetric(vertical: 14), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), elevation: 0),
+    );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF1A1A1A), Color(0xFF2B0A0D), Color(0xFF4A0E14)]),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 16, offset: const Offset(0, 6))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(padding: const EdgeInsets.all(10), decoration: BoxDecoration(color: const Color(0xFFE30613), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.language, color: Colors.white, size: 22)),
+          const SizedBox(width: 12),
+          const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text("Size Özel Web Sayfanız", style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.bold)),
+            SizedBox(height: 2),
+            Text("Müşterileriniz sizi bu adresten bulur, işlerinizi buradan görür.", style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.35)),
+          ])),
+        ]),
+        const SizedBox(height: 16),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(color: Colors.white.withOpacity(0.08), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.white.withOpacity(0.18))),
+          child: Row(children: [
+            const Icon(Icons.link, color: Color(0xFFFF5252), size: 18),
+            const SizedBox(width: 10),
+            Expanded(child: SelectableText(hazir ? gosterim : "Web sayfanız hazırlanıyor, kısa süre içinde burada görünecek.", style: TextStyle(color: hazir ? Colors.white : Colors.white60, fontSize: 13, fontWeight: FontWeight.w600))),
+          ]),
+        ),
+        const SizedBox(height: 16),
+        isMobile
+            ? Column(children: [
+          Row(children: [Expanded(child: paylasButonu), const SizedBox(width: 10), Expanded(child: kopyalaButonu)]),
+          const SizedBox(height: 10),
+          SizedBox(width: double.infinity, child: duzenleButonu),
+        ])
+            : Row(children: [Expanded(child: paylasButonu), const SizedBox(width: 10), Expanded(child: kopyalaButonu), const SizedBox(width: 10), Expanded(flex: 2, child: duzenleButonu)]),
+      ]),
+    );
   }
   Widget _buildMarketVeOrtaklar(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
     final hMargin = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
@@ -374,7 +448,7 @@ class _WebHomeScreenState extends State<WebHomeScreen> {
   Widget _buildFooter(BuildContext context, {required bool isMobile, required bool isTablet, required bool isDesktop}) {
     final hPad = isMobile ? 16.0 : isTablet ? 24.0 : 80.0;
     final firmaColumn = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(FIRMA_UNVANI, style: GoogleFonts.poppins(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Text("Adres: $FIRMA_ADRES", style: GoogleFonts.poppins(color: Colors.grey[400], fontSize: 12)), Text("Tel: $FIRMA_TELEFON | Mail: $FIRMA_MAIL", style: GoogleFonts.poppins(color: Colors.grey[400], fontSize: 12)), Text("$FIRMA_VERGI_DAIRESI V.D. - VKN: $FIRMA_VERGI_NO", style: GoogleFonts.poppins(color: Colors.grey[400], fontSize: 12)), const SizedBox(height: 4), Text("D-U-N-S® Registered Business Identifier: $FIRMA_DUNS", style: GoogleFonts.poppins(color: Colors.grey[400], fontSize: 11, fontWeight: FontWeight.w600))]);
-    final odemeColumn = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text("GÜVENLİ ÖDEME", style: GoogleFonts.poppins(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [_payImage('assets/visa.png'), _payImage('assets/master.png'), _payImage('assets/troy.png'), _payImage('assets/iyzico.png'), _payImage('assets/3D_secure.png', height: 50)]), const SizedBox(height: 8), Text("Tüm ödemeler 256 Bit SSL şifreleme ve 3D Secure doğrulaması ile güvenle gerçekleştirilir.", style: GoogleFonts.poppins(color: Colors.grey[600], fontSize: 10))]);
+    final odemeColumn = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text("GÜVENLİ ÖDEME", style: GoogleFonts.poppins(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)), const SizedBox(height: 8), Wrap(spacing: 10, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [_payImage('assets/【entity-visa¦canonical_name=Visa】.png'), _payImage('assets/master.png'), _payImage('assets/troy.png'), _payImage('assets/iyzico.png'), _payImage('assets/3D_secure.png', height: 50)]), const SizedBox(height: 8), Text("Tüm ödemeler 256 Bit SSL şifreleme ve 3D Secure doğrulaması ile güvenle gerçekleştirilir.", style: GoogleFonts.poppins(color: Colors.grey[600], fontSize: 10))]);
     final sozlesmeColumn = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text("SÖZLEŞMELER", style: GoogleFonts.poppins(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)), const SizedBox(height: 8), _buildFooterLink(context, "Gizlilik Politikası", "gizlilik_politikasi"), _buildFooterLink(context, "Mesafeli Satış", "mesafeli_satis"), _buildFooterLink(context, "Kullanım Koşulları", "kullanim_kosullari"), _buildFooterLink(context, "İptal ve İade", "iptal_iade")]);
     final content = isDesktop ? Row(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Expanded(flex: 3, child: firmaColumn), const SizedBox(width: 20), Expanded(flex: 3, child: odemeColumn), const SizedBox(width: 20), Expanded(flex: 2, child: sozlesmeColumn)]) : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [firmaColumn, const SizedBox(height: 20), odemeColumn, const SizedBox(height: 20), sozlesmeColumn]);
     return Container(width: double.infinity, color: const Color(0xFF1A1A1A), padding: EdgeInsets.symmetric(horizontal: hPad, vertical: 32), child: Column(children: [content, const SizedBox(height: 24), const Divider(color: Color(0xFF444444)), const SizedBox(height: 16), Center(child: Text("© ${DateTime.now().year} $FIRMA_UNVANI. Tüm hakları saklıdır.", style: GoogleFonts.poppins(color: Colors.grey[600], fontSize: 12)))]));
